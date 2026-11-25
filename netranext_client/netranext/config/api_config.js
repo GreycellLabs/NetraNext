@@ -10,13 +10,6 @@ window.NetraNextConfig = {
 
     apiVersion: 'v1',
 
-    // API Endpoints
-    endpoints: {
-        dashboard: '/api/method/netranext.apis.v1.dashboard.get_dashboard_data',
-        journeys: '/api/method/netranext.apis.v1.dashboard.get_dashboard_data',
-        attendance: '/api/method/netranext.apis.v1.dashboard.get_dashboard_data'
-    },
-
     // Connection Settings
     timeout: 30000, // 30 seconds
     retryAttempts: 3,

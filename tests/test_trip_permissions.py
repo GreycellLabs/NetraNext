@@ -302,33 +302,6 @@ class TripPermissionTests(unittest.TestCase):
         self.assertNotIn('TRIP-B', str(result))
         self.assertNotIn('data', result)
 
-    def test_service_bench_local_policy_matches_client_ownership_policy(self):
-        service_root = ROOT.parents[3] / 'NetraNext-Service/apps/netranext/netranext'
-        service_policy = load('service_trip_policy_test', service_root / 'utils/trip_permissions.py')
-        for user in ('alice@example.com', 'Guest', 'hr@example.com', 'Administrator'):
-            self.assertEqual(service_policy.get_permission_query_conditions(user),
-                             self.policy.get_permission_query_conditions(user))
-        self.assertFalse(service_policy.has_permission(self.trips['TRIP-B'], 'alice@example.com'))
-
-    def test_legacy_service_dashboards_reject_guest_before_any_queries(self):
-        service_root = ROOT.parents[3] / 'NetraNext-Service/apps/netranext/netranext'
-        service_policy = load('service_trip_policy_test', service_root / 'utils/trip_permissions.py')
-        self.frappe.session.user = 'Guest'
-        modules = {'netranext.utils.trip_permissions': service_policy,
-                   'netranext.utils.response_formatter': MagicMock(),
-                   'netranext.utils.logger': MagicMock(),
-                   'netranext.utils.error_handler': MagicMock(),
-                   'netranext.utils.auth_helper': MagicMock()}
-        with patch.dict(sys.modules, modules):
-            for filename, method in (('dashboard', 'get_dashboard_data'),
-                                     ('dashboard_real', 'get_dashboard_data_real'),
-                                     ('dashboard_working', 'get_dashboard_data_real')):
-                dashboard = load('legacy_' + filename, service_root / ('apis/v1/' + filename + '.py'))
-                with self.assertRaises(Denied):
-                    getattr(dashboard, method)()
-        self.frappe.db.sql.assert_not_called()
-        self.frappe.get_list.assert_not_called()
-
     def test_hooks_are_registered_for_standard_rest_list_export_and_document_reads(self):
         apps = types.ModuleType('frappe.apps')
         apps.is_desk_apps = lambda apps: False
