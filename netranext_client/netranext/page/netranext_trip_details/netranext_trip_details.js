@@ -307,6 +307,66 @@ frappe.pages['netranext-trip-details'].on_page_load = function(wrapper) {
         return frappe.utils.escape_html(value == null ? '' : String(value));
     }
 
+    // --- Readable trip locations (Start / End / map markers) ---
+    // Stored locations may be raw "lat, lng" strings. They are resolved to an
+    // address through the cached server geocoder; one request per coordinate
+    // per page session, shared by the timeline and the marker popups.
+    page.address_requests = {};
+
+    function parseCoordinates(text) {
+        var m = /^\s*([-+]?\d{1,3}(?:\.\d+)?)\s*,\s*([-+]?\d{1,3}(?:\.\d+)?)\s*$/.exec(text == null ? '' : String(text));
+        return m ? validCoordinates(m[1], m[2]) : null;
+    }
+
+    function validCoordinates(lat, lng) {
+        lat = parseFloat(lat);
+        lng = parseFloat(lng);
+        if (isNaN(lat) || isNaN(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) {
+            return null;
+        }
+        return [lat, lng];
+    }
+
+    function resolveAddress(coords) {
+        var key = coords[0].toFixed(5) + ',' + coords[1].toFixed(5);
+        if (!page.address_requests[key]) {
+            page.address_requests[key] = new Promise(function(resolve) {
+                frappe.call({
+                    method: 'netranext_client.netranext.utils.geocoder.get_address',
+                    args: { latitude: coords[0], longitude: coords[1] },
+                    callback: function(r) { resolve((r && r.message) || null); },
+                    error: function() { resolve(null); }
+                });
+            }).then(function(address) {
+                // Retry a failed lookup on the next trip opened
+                if (!address) delete page.address_requests[key];
+                return address;
+            });
+        }
+        return page.address_requests[key];
+    }
+
+    // Promise of the text to show for a location: a stored address as-is,
+    // raw coordinates (or the fallback point) resolved to an address, and
+    // the coordinates themselves only when no address is available.
+    function locationLabel(locationText, fallbackCoords) {
+        var hasText = locationText && locationText !== 'N/A';
+        var coords = parseCoordinates(locationText);
+        if (hasText && !coords) {
+            return Promise.resolve(String(locationText));
+        }
+        coords = coords || fallbackCoords;
+        if (!coords) {
+            return Promise.resolve(null);
+        }
+        var coordText = coords[0].toFixed(6) + ', ' + coords[1].toFixed(6);
+        return resolveAddress(coords).then(function(address) {
+            return address || coordText;
+        });
+    }
+
+    var LOADING_ADDRESS_HTML = '<span class="text-muted">' + esc(__('Loading address...')) + '</span>';
+
     // List timestamps: prefer the aware UTC instant from the server and
     // format it in the viewer's own timezone (same treatment for Start and
     // End Time); fall back to the server-formatted string for legacy rows.
@@ -481,8 +541,8 @@ frappe.pages['netranext-trip-details'].on_page_load = function(wrapper) {
         // Render Telemetry & Device Info (Left)
         page.render_telemetry(data.telemetry);
 
-        // Render Leaflet Map (Right)
-        page.render_map(data.raw_gps_data);
+        // Render Leaflet Map (Right); markers use the same locations as the timeline
+        page.render_map(data.raw_gps_data, data.start_location, data.end_location);
     };
 
     page.render_odometer = function(data) {
@@ -710,6 +770,15 @@ frappe.pages['netranext-trip-details'].on_page_load = function(wrapper) {
             var reasonHtml = ev.reason
                 ? `<div style="margin-top: 4px; font-size: 12px; color: #6b7280;"><strong style="color: #374151;">Reason:</strong> ${ev.reason}</div>`
                 : '';
+            // Raw "lat, lng" Start/End locations: show a loading placeholder
+            // and fill in the readable address once resolved.
+            var detailsHtml = ev.details;
+            var locationSpan = null;
+            if (ev.location && parseCoordinates(ev.location) && String(ev.details).indexOf(ev.location) !== -1) {
+                var locationId = 'trip-loc-' + Math.random().toString(36).slice(2);
+                detailsHtml = String(ev.details).replace(ev.location, '<span id="' + locationId + '">' + LOADING_ADDRESS_HTML + '</span>');
+                locationSpan = locationId;
+            }
             var itemHtml = `
                 <li class="timeline-event-item">
                     <div class="timeline-event-dot">
@@ -720,16 +789,22 @@ frappe.pages['netranext-trip-details'].on_page_load = function(wrapper) {
                             <span class="timeline-event-title" style="font-weight: 700; font-size: 14px; color: #111827;">${ev.title}</span>
                             <span class="timeline-event-time" style="font-size: 12px; color: #6b7280; font-weight: 600;">${timeOnly}</span>
                         </div>
-                        <div class="timeline-event-desc">${ev.details}</div>
+                        <div class="timeline-event-desc">${detailsHtml}</div>
                         ${reasonHtml}
                     </div>
                 </li>
             `;
             listContainer.append(itemHtml);
+            if (locationSpan) {
+                var span = listContainer.find('#' + locationSpan);
+                locationLabel(ev.location).then(function(label) {
+                    span.text(label || ev.location);
+                });
+            }
         });
     };
 
-    page.render_map = function(gps_data) {
+    page.render_map = function(gps_data, start_location, end_location) {
         if (typeof L === 'undefined') {
             $('#single-trip-map-container').html('<div style="padding: 20px; text-align: center; color: #6b7280;">Leaflet Map library not loaded.</div>');
             return;
@@ -801,12 +876,19 @@ frappe.pages['netranext-trip-details'].on_page_load = function(wrapper) {
                     });
             })(polyline, latLngs);
 
-            L.marker(latLngs[0]).addTo(page.trip_map)
-                .bindPopup('<b>🚀 Trip Start</b><br>' + latLngs[0][0] + ', ' + latLngs[0][1]);
+            // Popups show the readable address (same source as the timeline)
+            function addLocationMarker(point, title, locationText) {
+                var marker = L.marker(point).addTo(page.trip_map)
+                    .bindPopup('<b>' + title + '</b><br>' + LOADING_ADDRESS_HTML);
+                locationLabel(locationText, validCoordinates(point[0], point[1])).then(function(label) {
+                    marker.setPopupContent('<b>' + title + '</b><br>' + esc(label || __('Location unavailable')));
+                });
+            }
+
+            addLocationMarker(latLngs[0], '🚀 Trip Start', start_location);
 
             if (latLngs.length > 1) {
-                L.marker(latLngs[latLngs.length - 1]).addTo(page.trip_map)
-                    .bindPopup('<b>🛑 Trip End</b><br>' + latLngs[latLngs.length - 1][0] + ', ' + latLngs[latLngs.length - 1][1]);
+                addLocationMarker(latLngs[latLngs.length - 1], '🛑 Trip End', end_location);
             }
         }
     };

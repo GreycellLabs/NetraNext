@@ -639,6 +639,18 @@ def get_all_trips_summary(employee=None, status=None, date=None, search=None, li
     return journeys
 
 
+def _gps_point_text(pt):
+    """ "lat, lng" for a raw GPS point (dict or [lat, lng] list), else None."""
+    if isinstance(pt, dict):
+        lat = pt.get("latitude") or pt.get("lat")
+        lng = pt.get("longitude") or pt.get("lng") or pt.get("lon")
+    elif isinstance(pt, (list, tuple)) and len(pt) >= 2:
+        lat, lng = pt[0], pt[1]
+    else:
+        return None
+    return f"{lat}, {lng}" if lat and lng else None
+
+
 @frappe.whitelist()
 def get_trip_telemetry_details(trip_id=None):
     """
@@ -696,12 +708,19 @@ def get_trip_telemetry_details(trip_id=None):
     # zone wall time) - display as stored, expose the aware UTC instant too.
     start_utc, start_display = _journey_dt_to_utc(doc.start_time)
     start_time_str = start_display or "N/A"
+    # Old trips may have no stored start location: use the first GPS point
+    # (same fallback as the end location). Raw "lat, lng" values are turned
+    # into a readable address by the page via utils.geocoder.
+    resolved_start_location = doc.start_location
+    if not resolved_start_location or resolved_start_location == "N/A":
+        resolved_start_location = _gps_point_text(raw_gps[0] if raw_gps else None)
     timeline_events.append({
         "timestamp": start_time_str,
         "timestamp_utc": start_utc.isoformat().replace("+00:00", "Z") if start_utc else None,
         "type": "TRIP_START",
         "title": "Trip Started",
-        "details": f"Started at {doc.start_location or 'Initial Location'}",
+        "details": f"Started at {resolved_start_location or 'Initial Location'}",
+        "location": resolved_start_location,
         "reason": "Attendance-Based Automatic Start" if doc.get("tracking_source") == "attendance_auto" else None,
         "icon": "fa-play-circle"
     })
@@ -740,12 +759,7 @@ def get_trip_telemetry_details(trip_id=None):
 
     resolved_end_location = doc.end_location or meta.get("end_address") or meta.get("destination_address") or _app_journey_metadata(meta).get("end_address")
     if not resolved_end_location or resolved_end_location == "N/A":
-        if raw_gps and len(raw_gps) > 0:
-            last_pt = raw_gps[-1]
-            lat = last_pt.get("latitude") or last_pt.get("lat")
-            lng = last_pt.get("longitude") or last_pt.get("lng") or last_pt.get("lon")
-            if lat and lng:
-                resolved_end_location = f"{lat}, {lng}"
+        resolved_end_location = _gps_point_text(raw_gps[-1] if raw_gps else None) or resolved_end_location
 
     if doc.status == "Completed":
         timeline_events.append({
@@ -754,6 +768,7 @@ def get_trip_telemetry_details(trip_id=None):
             "type": "TRIP_END",
             "title": "Trip Ended",
             "details": f"Ended at {resolved_end_location or 'Final Location'}",
+            "location": resolved_end_location,
             # End reason is part of the Trip Ended event (not a separate
             # timeline item). Rendered as a second line by the page JS.
             "reason": human_end_reason if human_end_reason else None,
@@ -798,7 +813,7 @@ def get_trip_telemetry_details(trip_id=None):
         "end_time": end_time_str,
         "start_time_utc": start_utc.isoformat().replace("+00:00", "Z") if start_utc else None,
         "end_time_utc": end_utc.isoformat().replace("+00:00", "Z") if end_utc else None,
-        "start_location": doc.start_location or "N/A",
+        "start_location": resolved_start_location or "N/A",
         "end_location": resolved_end_location or "N/A",
         "distance_km": doc.distance_km or 0.0,
         "duration_seconds": getattr(doc, "duration_seconds", None) or 0,
