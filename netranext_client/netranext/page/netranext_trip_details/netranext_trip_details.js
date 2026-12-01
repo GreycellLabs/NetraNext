@@ -37,28 +37,12 @@ frappe.pages['netranext-trip-details'].on_page_load = function(wrapper) {
                 </div>
             </div>
 
-            <!-- TRIPS TABLE CARD -->
+            <!-- TRIPS LIST CARD (Frappe DocType list-view markup) -->
             <div class="frappe-card" style="padding: 0; border-radius: 6px; overflow: hidden;">
-                <div class="table-responsive">
-                    <table class="table table-bordered table-hover trips-table" style="margin-bottom: 0;">
-                        <thead>
-                            <tr style="background: #f9fafb;">
-                                <th>ID</th>
-                                <th>Status</th>
-                                <th>Employee Name</th>
-                                <th>Start Time</th>
-                                <th>End Time</th>
-                                <th>Distance (km)</th>
-                                <th>Duration</th>
-                                <th>Odometer Photos</th>
-                            </tr>
-                        </thead>
-                        <tbody id="trips-table-body">
-                            <tr>
-                                <td colspan="8" class="text-center text-muted" style="padding: 20px;">Loading trips list...</td>
-                            </tr>
-                        </tbody>
-                    </table>
+                <div class="frappe-list trips-list">
+                    <div class="result" id="trips-list-result">
+                        <div class="no-result text-muted text-center" style="padding: 20px;">Loading trips list...</div>
+                    </div>
                 </div>
                 <div class="list-pagination-bar" style="padding: 10px 15px; background: #f9fafb; border-top: 1px solid #e5e7eb; display: flex; align-items: center; justify-content: space-between;">
                     <div style="display: flex; align-items: center; gap: 8px;">
@@ -280,7 +264,7 @@ frappe.pages['netranext-trip-details'].on_page_load = function(wrapper) {
     };
 
     page.load_all_trips = function() {
-        $('#trips-table-body').html('<tr><td colspan="8" class="text-center text-muted" style="padding: 20px;">Loading trips...</td></tr>');
+        page.show_trips_list_message(__('Loading trips...'));
 
         frappe.call({
             method: 'netranext_client.netranext.page.netranext_trip_details.netranext_trip_details.get_all_trips_summary',
@@ -296,8 +280,7 @@ frappe.pages['netranext-trip-details'].on_page_load = function(wrapper) {
                 page.render_trips_table(trips);
             },
             error: function() {
-                $('#trips-table-body').html('<tr><td colspan="8" class="text-center text-muted" style="padding: 20px;">'
-                    + esc(__('Trips could not be loaded.')) + '</td></tr>');
+                page.show_trips_list_message(__('Trips could not be loaded.'));
             }
         });
     };
@@ -395,30 +378,65 @@ frappe.pages['netranext-trip-details'].on_page_load = function(wrapper) {
         d.show();
     };
 
+    // Loading / empty / error state inside the trips list
+    page.show_trips_list_message = function(message) {
+        $('#trips-list-result').empty().append(
+            $('<div class="no-result text-muted text-center" style="padding: 20px;"></div>').text(message)
+        );
+    };
+
+    // Same indicator colours as the NetraNext Journey list view
+    // (netranext_journey_list.js) so status pills read the same everywhere.
+    var STATUS_INDICATOR = {
+        'Completed': 'green',
+        'In Progress': 'orange',
+        'Cancelled': 'red'
+    };
+
+    // Renders the trips list with Frappe's own list-view markup/classes
+    // (frappe-list > result > list-row-head / list-row-container > list-row)
+    // so it inherits the standard DocType list styling.
     page.render_trips_table = function(trips) {
-        var tbody = $('#trips-table-body');
-        tbody.empty();
+        var $result = $('#trips-list-result');
+        $result.empty();
 
         $('#trips-count-badge').text(trips.length + ' trip' + (trips.length === 1 ? '' : 's') + ' found');
 
         if (trips.length === 0) {
-            tbody.html('<tr><td colspan="8" class="text-center text-muted" style="padding: 20px;">No matching trip records found.</td></tr>');
+            page.show_trips_list_message(__('No matching trip records found.'));
             return;
         }
 
         // "Start Photo / End Photo" link pair; an em dash per missing photo
         function photoLink(url, label, title) {
             if (!url) {
-                return '<span style="color: #94a3b8;">\u2014</span>';
+                return '<span class="text-muted">\u2014</span>';
             }
             return '<a href="#" class="odo-photo-link" data-photo-url="' + esc(url) + '" data-photo-title="' + esc(title) + '">' + label + '</a>';
         }
 
-        trips.forEach(function(t) {
-            var statusBadge = t.status === 'Completed'
-                ? '<span class="indicator-pill green">Completed</span>'
-                : '<span class="indicator-pill orange">In Progress</span>';
+        $result.append( /* nosemgrep */
+            '<header class="level list-row-head text-muted">' +
+                '<div class="level-left list-header-subject">' +
+                    '<div class="list-row-col ellipsis list-subject level">' +
+                        '<span class="level-item">' + __('ID') + '</span>' +
+                    '</div>' +
+                    '<div class="list-row-col ellipsis hidden-xs trip-col-status"><span>' + __('Status') + '</span></div>' +
+                    '<div class="list-row-col ellipsis trip-col-employee"><span>' + __('Employee Name') + '</span></div>' +
+                    '<div class="list-row-col ellipsis hidden-xs trip-col-time"><span>' + __('Start Time') + '</span></div>' +
+                    '<div class="list-row-col ellipsis hidden-xs trip-col-time"><span>' + __('End Time') + '</span></div>' +
+                    '<div class="list-row-col ellipsis text-right trip-col-distance"><span>' + __('Distance (km)') + '</span></div>' +
+                    '<div class="list-row-col ellipsis hidden-xs trip-col-duration"><span>' + __('Duration') + '</span></div>' +
+                '</div>' +
+                '<div class="level-right hidden-xs">' +
+                    '<span>' + __('Odometer Photos') + '</span>' +
+                '</div>' +
+            '</header>'
+        );
 
+        trips.forEach(function(t) {
+            var status = t.status || 'In Progress';
+            var indicator = STATUS_INDICATOR[status] || 'gray';
             var employeeName = t.employee_name || t.employee || '-';
             var startTime = formatLocalTripTime(t.start_time_utc, t.start_time_formatted, '-');
             // In-progress trips have no end timestamp yet: show an em dash
@@ -429,23 +447,31 @@ frappe.pages['netranext-trip-details'].on_page_load = function(wrapper) {
                 + '<span class="odo-photo-sep">/</span>'
                 + photoLink(t.end_odometer_photo, 'End Photo', 'End Odometer Photo');
 
-            var rowHtml = `
-                <tr class="clickable-trip-row" data-trip-id="${t.name}">
-                    <td><span style="font-weight: 500; color: #2563eb; cursor: pointer;">${t.name}</span></td>
-                    <td>${statusBadge}</td>
-                    <td title="Employee ID: ${esc(t.employee || '-')}">${esc(employeeName)}</td>
-                    <td>${startTime}</td>
-                    <td>${endTime}</td>
-                    <td>${t.distance_formatted}</td>
-                    <td>${t.duration_formatted}</td>
-                    <td class="td-odometer-photos">${photosHtml}</td>
-                </tr>
-            `;
-            tbody.append(rowHtml);
+            var rowHtml =
+                '<div class="list-row-container clickable-trip-row" tabindex="1" data-trip-id="' + esc(t.name) + '">' +
+                    '<div class="level list-row">' +
+                        '<div class="level-left ellipsis">' +
+                            '<div class="list-row-col ellipsis list-subject level">' +
+                                '<span class="level-item bold ellipsis"><a class="ellipsis" title="' + esc(t.name) + '">' + esc(t.name) + '</a></span>' +
+                            '</div>' +
+                            '<div class="list-row-col hidden-xs ellipsis trip-col-status">' +
+                                '<span class="indicator-pill ' + indicator + ' ellipsis"><span class="ellipsis">' + esc(__(status)) + '</span></span>' +
+                            '</div>' +
+                            '<div class="list-row-col ellipsis trip-col-employee" title="Employee ID: ' + esc(t.employee || '-') + '">' + esc(employeeName) + '</div>' +
+                            '<div class="list-row-col ellipsis hidden-xs trip-col-time">' + esc(startTime) + '</div>' +
+                            '<div class="list-row-col ellipsis hidden-xs trip-col-time">' + esc(endTime) + '</div>' +
+                            '<div class="list-row-col ellipsis text-right trip-col-distance">' + esc(t.distance_formatted) + '</div>' +
+                            '<div class="list-row-col ellipsis hidden-xs trip-col-duration">' + esc(t.duration_formatted) + '</div>' +
+                        '</div>' +
+                        '<div class="level-right hidden-xs td-odometer-photos">' + photosHtml + '</div>' +
+                    '</div>' +
+                    '<div class="list-row-border"></div>' +
+                '</div>';
+            $result.append( /* nosemgrep */ rowHtml);
         });
 
         // Photo links: open the full-size preview only, never the row drill-down
-        $('#trips-table-body .odo-photo-link').on('click', function(e) {
+        $result.find('.odo-photo-link').on('click', function(e) {
             e.preventDefault();
             e.stopPropagation();
             var url = $(this).data('photo-url');
@@ -455,7 +481,7 @@ frappe.pages['netranext-trip-details'].on_page_load = function(wrapper) {
         });
 
         // Clicking any row opens the single trip details page
-        $('.clickable-trip-row').on('click', function(e) {
+        $result.find('.clickable-trip-row').on('click', function(e) {
             if ($(e.target).closest('.odo-photo-link').length) return;
             var tripId = $(this).data('trip-id');
             if (tripId) {

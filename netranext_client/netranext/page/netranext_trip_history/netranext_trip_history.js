@@ -215,11 +215,11 @@
                     <!-- Sidebar -->
                     <div class="trip-sidebar">
                         <div class="filter-bar">
-                            <select id="user-filter" class="form-control input-xs" style="flex: 1; min-width: 0;">
+                            <select id="user-filter" class="j-input" style="flex: 1; min-width: 0;">
                                 <option value="">${__('All Users')}</option>
                             </select>
-                            <input type="date" id="date-filter" class="form-control input-xs" style="width: 130px;">
-                            <button class="btn btn-default btn-xs" id="clear-filters">${__('Clear')}</button>
+                            <input type="date" id="date-filter" class="j-input" style="width: 130px;">
+                            <button class="j-btn" id="clear-filters" style="padding: 8px 12px;">${__('Clear')}</button>
                         </div>
 
                         <div class="trip-list-container" id="trip-list-content">
@@ -865,110 +865,69 @@
         });
     }
 
-    // Same indicator colours as the NetraNext Journey list view
-    // (netranext_journey_list.js) so status pills read the same everywhere.
-    var STATUS_INDICATOR = {
-        'Completed': 'green',
-        'In Progress': 'orange',
-        'Cancelled': 'red'
-    };
-
-    // Renders the trip list with Frappe's own list-view markup/classes
-    // (frappe-list > result > list-row-head / list-row-container > list-row)
-    // so it inherits the standard DocType list styling.
     function render_trip_list() {
         var trips = get_filtered_trips();
         var container = pageWrapper.find('#trip-list-content');
-        var esc = frappe.utils.escape_html;
         container.empty();
 
         if (trips.length === 0) {
-            container.append( /* nosemgrep */
-                '<div class="no-result text-muted text-center" style="padding: 48px 20px;">' +
-                '<p>' + __('No trips found.') + '</p>' +
-                '<p class="small">' + __('Try selecting another date or user.') + '</p>' +
+            container.append( /* nosemgrep */ 
+                '<div style="text-align: center; padding: 48px 20px; color: var(--t-text-muted);">' +
+                '<div style="font-size: 40px; margin-bottom: 12px;">📍</div>' +
+                '<div style="font-weight: 600;">' + __('No trips found.') + '</div>' +
+                '<div style="font-size: 12px; margin-top: 4px;">' + __('Try selecting another date or user.') + '</div>' +
                 '</div>'
             );
             return;
         }
 
-        var $result = $('<div class="result"></div>');
-        $result.append( /* nosemgrep */
-            '<header class="level list-row-head text-muted">' +
-                '<div class="level-left list-header-subject">' +
-                    '<div class="list-row-col ellipsis list-subject level">' +
-                        '<span class="level-item">' + __('User') + '</span>' +
-                    '</div>' +
-                    '<div class="list-row-col ellipsis hidden-xs trip-col-status"><span>' + __('Status') + '</span></div>' +
-                    '<div class="list-row-col ellipsis text-right trip-col-distance"><span>' + __('Distance') + '</span></div>' +
-                '</div>' +
-                '<div class="level-right">' +
-                    '<span class="list-count"><span>' +
-                        __('{0} of {1}', [trips.length, (mapViewData.trips || []).length]) +
-                    '</span></span>' +
-                '</div>' +
-            '</header>'
-        );
-
         trips.forEach(function(t) {
             var id = t.name || t.trip_id;
             var isSelected = mapViewData.selectedId === id;
+            
+            var startLoc = t.start_location || 'Start point';
             var isLive = t.status === 'In Progress';
-            var status = t.status || 'Completed';
-            var indicator = STATUS_INDICATOR[status] || 'gray';
-            var owner = trip_owner_label(t);
-            var ownerTitle = t.user_id && t.user_id !== owner ? owner + ' (' + t.user_id + ')' : owner;
-            var timeRange = format_time_12hr(t.start_time) + ' - ' +
-                (isLive ? __('In Progress') : format_time_12hr(t.end_time));
-            var tripDate = formatDate(t.start_time);
-            var displayDate = (tripDate && tripDate !== '-' && frappe.datetime && frappe.datetime.str_to_user)
-                ? frappe.datetime.str_to_user(tripDate) : tripDate;
-            var distance = (parseFloat(t.distance_km) || 0).toFixed(2) + ' km';
+            var endLoc = isLive 
+                ? ((t.coordinates && t.coordinates.length > 0) ? t.coordinates[t.coordinates.length - 1].join(', ') : 'Unknown location')
+                : (t.end_location || 'End point');
 
-            var $row = $(
-                '<div class="list-row-container' + (isSelected ? ' selected' : '') + '" tabindex="1">' +
-                    '<div class="level list-row">' +
-                        '<div class="level-left ellipsis">' +
-                            '<div class="list-row-col ellipsis list-subject level">' +
-                                '<span class="level-item bold ellipsis">' +
-                                    '<a class="ellipsis"></a>' +
-                                '</span>' +
-                            '</div>' +
-                            '<div class="list-row-col hidden-xs ellipsis trip-col-status">' +
-                                '<span class="indicator-pill ' + indicator + ' filterable ellipsis">' +
-                                    '<span class="ellipsis">' + esc(__(status)) + '</span>' +
-                                '</span>' +
-                            '</div>' +
-                            '<div class="list-row-col ellipsis text-right trip-col-distance">' + esc(distance) + '</div>' +
-                        '</div>' +
-                        '<div class="level-right text-muted ellipsis">' +
-                            '<div class="level-item list-row-activity">' +
-                                '<span class="frappe-timestamp"></span>' +
-                            '</div>' +
-                        '</div>' +
-                    '</div>' +
-                    '<div class="list-row-border"></div>' +
+            var card = $('<div class="trip-card' + (isSelected ? ' selected' : '') + '">' +
+                '<div class="trip-card-header" style="align-items: center; margin-bottom: 8px;">' +
+                '<div class="trip-card-emp" style="flex: 1; display: flex; align-items: center; gap: 8px;">' + 
+                '<span>' + frappe.utils.escape_html(trip_owner_label(t)) + '</span>' +
+                (isLive ? '<span class="card-live-badge" style="background: #ecfdf5; color: #10b981; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;"><span class="card-live-dot" style="width: 6px; height: 6px; background-color: #10b981; border-radius: 50%; display: inline-block;"></span>Live</span>' : '') +
+                '</div>' +
+                '<div style="font-size: 12px; color: var(--t-text-muted); margin: 0 12px; font-weight: 500;">' +
+                format_time_12hr(t.start_time) + ' - ' + (isLive ? 'In Progress' : format_time_12hr(t.end_time)) +
+                '</div>' +
+                '<div class="trip-card-dist" style="margin-left: auto;">' + (t.distance_km || 0) + ' km</div>' +
+                '</div>' +
+                '<div class="trip-card-body" style="gap: 4px;">' +
+                '<div style="font-size: 11px; display: flex; align-items: center; gap: 6px;">' +
+                '<span style="color: var(--t-success); font-size: 10px;">🟢</span>' +
+                '<span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">' + format_location_display(startLoc) + '</span>' +
+                '</div>' +
+                '<div style="font-size: 11px; display: flex; align-items: center; gap: 6px;">' +
+                '<span style="color: ' + (isLive ? '#3b82f6' : 'var(--t-danger)') + '; font-size: 10px;">' + (isLive ? '🔵' : '🔴') + '</span>' +
+                '<span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">' + format_location_display(endLoc) + '</span>' +
+                '</div>' +
+                '</div>' +
                 '</div>'
             );
-            $row.attr('data-id', id);
-            $row.find('.list-row').attr('title', ownerTitle + ' \u00b7 ' + displayDate + ' \u00b7 ' + timeRange);
-            $row.find('.list-subject a').text(owner).attr('title', ownerTitle);
-            $row.find('.frappe-timestamp').text(displayDate);
+            card.attr('data-id', id);
 
-            $row.on('click', function() {
+            card.on('click', function() {
                 select_trip(id, true);
             });
 
-            $result.append( /* nosemgrep */ $row);
+            container.append( /* nosemgrep */ card);
         });
-
-        container.append($('<div class="frappe-list"></div>').append($result));
     }
 
     function select_trip(id, zoom) {
         mapViewData.selectedId = id;
 
-        var rows = pageWrapper.find('.list-row-container');
+        var rows = pageWrapper.find('.trip-card');
         rows.removeClass('selected');
         var selectedCard = rows.filter(function() {
             return $(this).attr('data-id') === String(id);

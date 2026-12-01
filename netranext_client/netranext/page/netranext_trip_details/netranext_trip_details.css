@@ -32,33 +32,64 @@
     margin-bottom: 0;
 }
 
-/* Standard Frappe Table */
-.trips-table {
-    width: 100%;
-    margin-bottom: 0;
+/* Trips list: rendered with Frappe's standard list-view classes
+   (frappe-list / list-row-head / list-row). Only column sizing lives here;
+   everything else comes from Frappe's desk CSS. */
+.trips-list {
+    overflow-x: auto;
 }
 
-/* Keep rows on one line: the widened table (End Time + Odometer Photos
-   columns) scrolls horizontally inside .table-responsive on narrow screens
-   instead of wrapping cells. */
-.trips-table th,
-.trips-table td {
+.trips-list .result {
+    /* Frappe sizes .result for a full list page; this card grows with rows. */
+    min-height: 0;
+}
+
+/* Fixed widths keep header and rows aligned; ID and Employee share the rest. */
+.trips-list .list-row .level-left,
+.trips-list .list-row-head .level-left {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.trips-list .list-row .level-right,
+.trips-list .list-row-head .level-right {
+    flex: 0 0 170px;
+    justify-content: flex-end;
     white-space: nowrap;
 }
 
-.trips-table th {
-    background: #f8fafc;
-    color: #4b5563;
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    border-bottom: 1px solid #e2e8f0;
+.trips-list .list-row-col {
+    margin-right: 12px;
+    min-width: 0;
 }
 
-.trips-table td {
-    vertical-align: middle;
-    font-size: 12px;
-    color: #374151;
+.trips-list .list-row-col.trip-col-employee {
+    flex: 1.5 1 0;
+}
+
+.trips-list .list-row-col.trip-col-status {
+    flex: 0 0 110px;
+}
+
+.trips-list .list-row-col.trip-col-time {
+    flex: 0 0 120px;
+}
+
+.trips-list .list-row-col.trip-col-distance {
+    flex: 0 0 100px;
+}
+
+.trips-list .list-row-col.trip-col-duration {
+    flex: 0 0 90px;
+}
+
+/* Tablet / narrow desktop: keep every column readable and scroll the list
+   horizontally (as the old table did). Below 768px Frappe's hidden-xs
+   columns drop out and the list fits the screen. */
+@media (min-width: 768px) {
+    .trips-list .result {
+        min-width: 960px;
+    }
 }
 
 /* Odometer photo links in the trips list */
@@ -81,10 +112,6 @@
 
 .clickable-trip-row {
     cursor: pointer;
-}
-
-.clickable-trip-row:hover {
-    background-color: #f8fafc !important;
 }
 
 /* Indicators */
