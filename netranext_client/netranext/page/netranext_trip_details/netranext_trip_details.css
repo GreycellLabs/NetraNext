@@ -58,6 +58,27 @@
     display: contents;
 }
 
+/* Row height. Frappe's list-row is a fixed 40px (15px padding), which reads
+   as cramped with seven text columns. Rows grow to a comfortable 48px and
+   the header to 36px; only vertical padding/height change - Frappe's
+   horizontal padding, separators and hover are untouched. align-items keeps
+   text and status pills vertically centred. */
+.trips-list .list-row {
+    height: auto;
+    min-height: 48px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+    align-items: center;
+}
+
+.trips-list .list-row-head {
+    height: auto;
+    min-height: 36px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    align-items: center;
+}
+
 /* Consistent start alignment and spacing for every header and cell. */
 .trips-list .level .list-row-col {
     min-width: 0;
