@@ -418,7 +418,7 @@ frappe.pages['netranext-trip-details'].on_page_load = function(wrapper) {
         $result.append( /* nosemgrep */
             '<header class="level list-row-head text-muted">' +
                 '<div class="level-left list-header-subject">' +
-                    '<div class="list-row-col ellipsis list-subject level">' +
+                    '<div class="list-row-col ellipsis list-subject level trip-col-employee">' +
                         '<span class="level-item">' + __('Employee Name') + '</span>' +
                     '</div>' +
                     '<div class="list-row-col ellipsis hidden-xs trip-col-status"><span>' + __('Status') + '</span></div>' +
@@ -428,7 +428,7 @@ frappe.pages['netranext-trip-details'].on_page_load = function(wrapper) {
                     '<div class="list-row-col ellipsis hidden-xs trip-col-duration"><span>' + __('Duration') + '</span></div>' +
                 '</div>' +
                 '<div class="level-right hidden-xs">' +
-                    '<span>' + __('Odometer Photos') + '</span>' +
+                    '<div class="list-row-col ellipsis trip-col-photos"><span>' + __('Odometer Photos') + '</span></div>' +
                 '</div>' +
             '</header>'
         );
@@ -450,7 +450,7 @@ frappe.pages['netranext-trip-details'].on_page_load = function(wrapper) {
                 '<div class="list-row-container clickable-trip-row" tabindex="1" data-trip-id="' + esc(t.name) + '">' +
                     '<div class="level list-row">' +
                         '<div class="level-left ellipsis">' +
-                            '<div class="list-row-col ellipsis list-subject level">' +
+                            '<div class="list-row-col ellipsis list-subject level trip-col-employee">' +
                                 '<span class="level-item bold ellipsis"><a class="ellipsis" title="Employee ID: ' + esc(t.employee || '-') + '">' + esc(employeeName) + '</a></span>' +
                             '</div>' +
                             '<div class="list-row-col hidden-xs ellipsis trip-col-status">' +
@@ -461,7 +461,9 @@ frappe.pages['netranext-trip-details'].on_page_load = function(wrapper) {
                             '<div class="list-row-col ellipsis trip-col-distance">' + esc(t.distance_formatted) + '</div>' +
                             '<div class="list-row-col ellipsis hidden-xs trip-col-duration">' + esc(t.duration_formatted) + '</div>' +
                         '</div>' +
-                        '<div class="level-right hidden-xs td-odometer-photos">' + photosHtml + '</div>' +
+                        '<div class="level-right hidden-xs">' +
+                            '<div class="list-row-col ellipsis trip-col-photos td-odometer-photos">' + photosHtml + '</div>' +
+                        '</div>' +
                     '</div>' +
                     '<div class="list-row-border"></div>' +
                 '</div>';

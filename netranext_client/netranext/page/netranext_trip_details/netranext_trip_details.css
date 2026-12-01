@@ -44,55 +44,67 @@
     min-height: 0;
 }
 
-/* Fixed widths keep header and rows aligned; Employee Name takes the rest. */
-.trips-list .list-row .level-left,
-.trips-list .list-row-head .level-left {
-    flex: 1 1 auto;
-    min-width: 0;
+/* Column layout. Frappe's list-subject takes flex: 2 while the other
+   columns were fixed, so all spare width piled up after Employee Name.
+   Flattening level-left / level-right (display: contents) puts all seven
+   columns in one flex row: each gets a content-based minimum width plus a
+   proportional share of any extra width, so header and row cells line up
+   and space is spread evenly. hidden-xs (display: none !important) still
+   hides columns on phones. */
+.trips-list .list-row > .level-left,
+.trips-list .list-row > .level-right,
+.trips-list .list-row-head > .level-left,
+.trips-list .list-row-head > .level-right {
+    display: contents;
 }
 
-.trips-list .list-row .level-right,
-.trips-list .list-row-head .level-right {
-    flex: 0 0 170px;
-    justify-content: flex-start;
-    white-space: nowrap;
-}
-
-/* Every header and cell is start-aligned so values sit under their header. */
-.trips-list .list-row-col {
-    margin-right: 12px;
+/* Consistent start alignment and spacing for every header and cell. */
+.trips-list .level .list-row-col {
     min-width: 0;
+    margin-right: 16px;
     text-align: start;
     justify-content: flex-start;
 }
 
-.trips-list .list-row-col.trip-col-status {
-    flex: 0 0 110px;
+/* flex: <share of extra width> <shrink> <content-based width> */
+.trips-list .level .list-row-col.trip-col-employee {
+    flex: 2 1 160px;
 }
 
-.trips-list .list-row-col.trip-col-time {
-    flex: 0 0 120px;
+.trips-list .level .list-row-col.trip-col-status {
+    flex: 0.6 0 105px;
 }
 
-.trips-list .list-row-col.trip-col-distance {
-    flex: 0 0 100px;
+.trips-list .level .list-row-col.trip-col-time {
+    flex: 1 0 125px;
 }
 
-.trips-list .list-row-col.trip-col-duration {
-    flex: 0 0 90px;
+.trips-list .level .list-row-col.trip-col-distance {
+    flex: 0.6 0 95px;
 }
 
-/* Tablet / narrow desktop: keep every column readable and scroll the list
-   horizontally (as the old table did). Below 768px Frappe's hidden-xs
-   columns drop out and the list fits the screen. */
+.trips-list .level .list-row-col.trip-col-duration {
+    flex: 0.6 0 85px;
+}
+
+.trips-list .level .list-row-col.trip-col-photos {
+    flex: 1 0 165px;
+    margin-right: 0;
+}
+
+/* Below this width the columns can't fit without crowding, so the list
+   scrolls horizontally instead (as the old table did). Below 768px Frappe's
+   hidden-xs columns drop out and the list fits the screen. */
 @media (min-width: 768px) {
     .trips-list .result {
         min-width: 960px;
     }
 }
 
-/* Odometer photo links in the trips list */
-.odo-photo-link {
+/* Odometer photo links in the trips list (the list-row-col selector beats
+   Frappe's muted .list-row-col a colour) */
+.odo-photo-link,
+.trips-list .list-row-col .odo-photo-link {
     color: #2563eb;
     font-weight: 500;
     text-decoration: none;
