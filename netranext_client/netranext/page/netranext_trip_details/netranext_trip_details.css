@@ -44,7 +44,7 @@
     min-height: 0;
 }
 
-/* Fixed widths keep header and rows aligned; ID and Employee share the rest. */
+/* Fixed widths keep header and rows aligned; Employee Name takes the rest. */
 .trips-list .list-row .level-left,
 .trips-list .list-row-head .level-left {
     flex: 1 1 auto;
@@ -54,17 +54,16 @@
 .trips-list .list-row .level-right,
 .trips-list .list-row-head .level-right {
     flex: 0 0 170px;
-    justify-content: flex-end;
+    justify-content: flex-start;
     white-space: nowrap;
 }
 
+/* Every header and cell is start-aligned so values sit under their header. */
 .trips-list .list-row-col {
     margin-right: 12px;
     min-width: 0;
-}
-
-.trips-list .list-row-col.trip-col-employee {
-    flex: 1.5 1 0;
+    text-align: start;
+    justify-content: flex-start;
 }
 
 .trips-list .list-row-col.trip-col-status {

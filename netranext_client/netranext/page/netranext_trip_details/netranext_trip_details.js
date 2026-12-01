@@ -419,13 +419,12 @@ frappe.pages['netranext-trip-details'].on_page_load = function(wrapper) {
             '<header class="level list-row-head text-muted">' +
                 '<div class="level-left list-header-subject">' +
                     '<div class="list-row-col ellipsis list-subject level">' +
-                        '<span class="level-item">' + __('ID') + '</span>' +
+                        '<span class="level-item">' + __('Employee Name') + '</span>' +
                     '</div>' +
                     '<div class="list-row-col ellipsis hidden-xs trip-col-status"><span>' + __('Status') + '</span></div>' +
-                    '<div class="list-row-col ellipsis trip-col-employee"><span>' + __('Employee Name') + '</span></div>' +
                     '<div class="list-row-col ellipsis hidden-xs trip-col-time"><span>' + __('Start Time') + '</span></div>' +
                     '<div class="list-row-col ellipsis hidden-xs trip-col-time"><span>' + __('End Time') + '</span></div>' +
-                    '<div class="list-row-col ellipsis text-right trip-col-distance"><span>' + __('Distance (km)') + '</span></div>' +
+                    '<div class="list-row-col ellipsis trip-col-distance"><span>' + __('Distance (km)') + '</span></div>' +
                     '<div class="list-row-col ellipsis hidden-xs trip-col-duration"><span>' + __('Duration') + '</span></div>' +
                 '</div>' +
                 '<div class="level-right hidden-xs">' +
@@ -452,15 +451,14 @@ frappe.pages['netranext-trip-details'].on_page_load = function(wrapper) {
                     '<div class="level list-row">' +
                         '<div class="level-left ellipsis">' +
                             '<div class="list-row-col ellipsis list-subject level">' +
-                                '<span class="level-item bold ellipsis"><a class="ellipsis" title="' + esc(t.name) + '">' + esc(t.name) + '</a></span>' +
+                                '<span class="level-item bold ellipsis"><a class="ellipsis" title="Employee ID: ' + esc(t.employee || '-') + '">' + esc(employeeName) + '</a></span>' +
                             '</div>' +
                             '<div class="list-row-col hidden-xs ellipsis trip-col-status">' +
                                 '<span class="indicator-pill ' + indicator + ' ellipsis"><span class="ellipsis">' + esc(__(status)) + '</span></span>' +
                             '</div>' +
-                            '<div class="list-row-col ellipsis trip-col-employee" title="Employee ID: ' + esc(t.employee || '-') + '">' + esc(employeeName) + '</div>' +
                             '<div class="list-row-col ellipsis hidden-xs trip-col-time">' + esc(startTime) + '</div>' +
                             '<div class="list-row-col ellipsis hidden-xs trip-col-time">' + esc(endTime) + '</div>' +
-                            '<div class="list-row-col ellipsis text-right trip-col-distance">' + esc(t.distance_formatted) + '</div>' +
+                            '<div class="list-row-col ellipsis trip-col-distance">' + esc(t.distance_formatted) + '</div>' +
                             '<div class="list-row-col ellipsis hidden-xs trip-col-duration">' + esc(t.duration_formatted) + '</div>' +
                         '</div>' +
                         '<div class="level-right hidden-xs td-odometer-photos">' + photosHtml + '</div>' +
