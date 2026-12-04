@@ -62,7 +62,7 @@
    "is_query_report": 0,
    "label": "Trip Details",
    "link_count": 0,
-   "link_to": "netranext-trip-history",
+   "link_to": "netranext-trip-details",
    "link_type": "Page",
    "onboard": 0,
    "type": "Link"
@@ -95,6 +95,17 @@
    "label": "Location Checkin Approvals",
    "link_count": 0,
    "link_to": "NetraNext Location Checkin Approval",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "icon": "scan-face",
+   "is_query_report": 0,
+   "label": "Face Checkin Approvals",
+   "link_count": 0,
+   "link_to": "NetraNext Face Checkin Approval",
    "link_type": "DocType",
    "onboard": 0,
    "type": "Link"
@@ -143,7 +154,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-10-08 18:35:00.000000",
+ "modified": "2026-12-02 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "NetraNext",
  "name": "NetraNext",

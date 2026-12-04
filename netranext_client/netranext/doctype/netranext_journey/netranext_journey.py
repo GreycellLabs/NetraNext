@@ -199,8 +199,10 @@ class NetraNextJourney(Document):
 			expense_claim.exchange_rate = 1.0
 			expense_claim.approval_status = "Draft"
 
-			if getattr(settings, 'expense_approver', None):
-				expense_claim.expense_approver = settings.expense_approver
+			# NetraNext Settings has no approver field; use the employee's own
+			# HRMS Expense Approver (as the desk Expense Claim form does).
+			if employee.get("expense_approver"):
+				expense_claim.expense_approver = employee.get("expense_approver")
 
 			if getattr(settings, 'payable_account', None):
 				expense_claim.payable_account = settings.payable_account

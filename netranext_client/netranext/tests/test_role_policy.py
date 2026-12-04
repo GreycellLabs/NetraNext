@@ -142,8 +142,8 @@ class EmployeeRecordHookTests(RolePolicyTests.__base__):
             doc = json.loads((ROOT / 'doctype' / folder / f'{folder}.json').read_text())
             employee = next(f for f in doc['fields'] if f['fieldname'] == 'employee')
             self.assertEqual(employee.get('ignore_user_permissions'), 1, folder)
-        # Scheduled Trip grants All rwcd: bypassing User Permissions there
-        # would expose every trip to every user, so it must stay restricted.
+        # Scheduled Trip has no ownership hook, so Employee read relies on the
+        # Employee User Permission: bypassing it would expose every trip.
         doc = json.loads((ROOT / 'doctype' / 'scheduled_trip' / 'scheduled_trip.json').read_text())
         employee = next(f for f in doc['fields'] if f['fieldname'] == 'employee')
         self.assertFalse(employee.get('ignore_user_permissions'))
@@ -172,6 +172,15 @@ class DocTypeGrantTests(unittest.TestCase):
                 self.assertEqual(len(rows), 1)
                 granted = {k for k in ('read', 'write', 'create', 'delete') if rows[0].get(k)}
                 self.assertEqual(granted, expected)
+
+    def test_scheduled_trip_is_manager_managed(self):
+        doc = json.loads((ROOT / 'doctype' / 'scheduled_trip' / 'scheduled_trip.json').read_text())
+        rows = {p['role']: {k for k in ('read', 'write', 'create', 'delete') if p.get(k)}
+                for p in doc['permissions']}
+        self.assertNotIn('All', rows)
+        self.assertEqual(rows['Employee'], {'read'})
+        for role in ('System Manager', 'HR Manager', 'HR User', ADMIN):
+            self.assertEqual(rows[role], {'read', 'write', 'create', 'delete'}, role)
 
     def test_employee_role_is_not_widened(self):
         doc = json.loads((ROOT / 'doctype' / 'netranext_settings' / 'netranext_settings.json').read_text())

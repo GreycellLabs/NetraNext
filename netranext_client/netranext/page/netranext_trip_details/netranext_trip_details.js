@@ -538,7 +538,9 @@ frappe.pages['netranext-trip-details'].on_page_load = function(wrapper) {
         $('#single-trip-title').text(journeySubtitle ? '(' + journeySubtitle + ')' : '');
         $('#single-trip-employee').text(data.employee_name || data.employee_id);
         $('#single-trip-date').text(data.journey_date || 'N/A');
-        $('#single-trip-distance').text((data.distance_km ? data.distance_km.toFixed(2) : '0.00') + ' km');
+        // Summary row = automatic GPS trip distance; the odometer difference
+        // is shown only in the Odometer card (render_odometer).
+        $('#single-trip-distance').text((data.gps_distance_km ? data.gps_distance_km.toFixed(2) : '0.00') + ' km');
 
         // Status badge
         var badge = $('#single-trip-status-badge');

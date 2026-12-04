@@ -639,16 +639,46 @@ def get_all_trips_summary(employee=None, status=None, date=None, search=None, li
     return journeys
 
 
+def _gps_point_latlng(pt):
+    """(lat, lng) of a raw GPS point (dict or [lat, lng] list), else (None, None)."""
+    if isinstance(pt, dict):
+        return (pt.get("latitude") or pt.get("lat"),
+                pt.get("longitude") or pt.get("lng") or pt.get("lon"))
+    if isinstance(pt, (list, tuple)) and len(pt) >= 2:
+        return pt[0], pt[1]
+    return None, None
+
+
 def _gps_point_text(pt):
     """ "lat, lng" for a raw GPS point (dict or [lat, lng] list), else None."""
-    if isinstance(pt, dict):
-        lat = pt.get("latitude") or pt.get("lat")
-        lng = pt.get("longitude") or pt.get("lng") or pt.get("lon")
-    elif isinstance(pt, (list, tuple)) and len(pt) >= 2:
-        lat, lng = pt[0], pt[1]
-    else:
-        return None
+    lat, lng = _gps_point_latlng(pt)
     return f"{lat}, {lng}" if lat and lng else None
+
+
+def _gps_distance_km(stored_distance_km, raw_gps, has_odometer_pair):
+    """Automatic (GPS-tracked) trip distance for the Trip Details summary.
+
+    ``distance_km`` holds the Service bench's GPS route distance
+    (``get_trip_statistics``) unless the trip has both odometer readings -
+    then every sync path replaces it with the odometer difference (used for
+    expense claims). In that case the GPS distance is recovered from the
+    stored GPS points with the same haversine sum the Service bench applied
+    to these exact points, so the summary never shows the odometer value.
+    """
+    if not has_odometer_pair:
+        return stored_distance_km or 0.0
+
+    from netranext_client.netranext.utils.movement_validation import haversine_m
+
+    coords = []
+    for pt in raw_gps or []:
+        lat, lng = _gps_point_latlng(pt)
+        try:
+            coords.append((float(lat), float(lng)))
+        except (TypeError, ValueError):
+            continue
+    total_m = sum(haversine_m(a[0], a[1], b[0], b[1]) for a, b in zip(coords, coords[1:]))
+    return round(total_m / 1000, 2)
 
 
 @frappe.whitelist()
@@ -816,6 +846,10 @@ def get_trip_telemetry_details(trip_id=None):
         "start_location": resolved_start_location or "N/A",
         "end_location": resolved_end_location or "N/A",
         "distance_km": doc.distance_km or 0.0,
+        # Summary-row distance: GPS route only, never the odometer difference
+        "gps_distance_km": _gps_distance_km(
+            doc.distance_km, raw_gps, start_odo is not None and end_odo is not None
+        ),
         "duration_seconds": getattr(doc, "duration_seconds", None) or 0,
         "end_reason": human_end_reason,
         "start_odometer": start_odo,
