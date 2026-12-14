@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[]",
+ "content": "[{\"id\":\"nnHdrShort\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Your Shortcuts</b></span>\",\"col\":12}},{\"id\":\"nnShort000\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Settings\",\"col\":3}},{\"id\":\"nnShort001\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Dashboard\",\"col\":3}},{\"id\":\"nnShort002\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Live Tracking\",\"col\":3}},{\"id\":\"nnShort003\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Trip History\",\"col\":3}},{\"id\":\"nnShort004\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Expense Claim List\",\"col\":3}},{\"id\":\"nnShort005\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Approvals\",\"col\":3}},{\"id\":\"nnSpacer01\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"nnHdrCards\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Reports &amp; Masters</b></span>\",\"col\":12}},{\"id\":\"nnCard0000\",\"type\":\"card\",\"data\":{\"card_name\":\"Link\",\"col\":4}},{\"id\":\"nnCard0001\",\"type\":\"card\",\"data\":{\"card_name\":\"Trips\",\"col\":4}},{\"id\":\"nnCard0002\",\"type\":\"card\",\"data\":{\"card_name\":\"Approvals\",\"col\":4}},{\"id\":\"nnCard0003\",\"type\":\"card\",\"data\":{\"card_name\":\"Setting\",\"col\":4}}]",
  "creation": "2026-07-10 17:12:05.808457",
  "custom_blocks": [],
  "docstatus": 0,
@@ -154,7 +154,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-12-02 12:00:00.000000",
+ "modified": "2026-12-14 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "NetraNext",
  "name": "NetraNext",

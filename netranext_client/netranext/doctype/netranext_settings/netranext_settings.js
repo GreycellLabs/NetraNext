@@ -21,6 +21,8 @@ frappe.ui.form.on('NetraNext Settings', {
             frm.set_value('expense_claim_type', 'Travel');
         }
 
+        netranext_mobile_access.render(frm);
+
         // If token exists, load the decrypted value into the DOM input element to enable the show/hide eye toggle
         if (frm.doc.api_key) {
             frappe.call({
@@ -99,3 +101,122 @@ frappe.ui.form.on('NetraNext Settings', {
         }
     }
 });
+
+
+// Settings > Mobile User Access: assign this tenant's users within the Count
+// configured on the NetraNext Service. The Service stores the grants and
+// enforces the Count; nothing here is saved into NetraNext Settings.
+const netranext_mobile_access = {
+    method: (name) => `netranext_client.netranext.apis.v1.mobile_user_access.${name}`,
+    can_manage: () => frappe.user.has_role('System Manager') || frappe.user.has_role('NetraNext Admin'),
+
+    render(frm) {
+        const field = frm.fields_dict.mobile_user_access_html;
+        if (!field) return;
+        const $wrapper = field.$wrapper;
+        if (!this.can_manage()) {
+            frm.toggle_display('mobile_user_access_section', false);
+            return;
+        }
+        if (!frm.doc.api_key || !frm.doc.tenant_id) {
+            $wrapper.html(`<p class="text-muted">${__('Connect this site to the NetraNext Service (Integration Token and Test Connection) to manage mobile users.')}</p>`);
+            return;
+        }
+        $wrapper.html(`<p class="text-muted">${__('Loading mobile users…')}</p>`);
+        frappe.call({ method: this.method('get_status') })
+            .then(r => this.draw(frm, $wrapper, r.message))
+            .catch(() => $wrapper.html(`<p class="text-danger">${__('Mobile user access could not be loaded from the NetraNext Service.')}</p>`));
+    },
+
+    draw(frm, $wrapper, data) {
+        if (!data) return;
+        const esc = frappe.utils.escape_html;
+        let summary;
+        if (!data.configured) {
+            summary = `<div class="alert alert-warning">${__('Mobile user Count is not configured for your company. Existing users keep their access, but no users can be added. Contact your NetraNext administrator.')}</div>`;
+        } else {
+            const cls = data.over_limit ? 'alert-danger' : (data.remaining ? 'alert-info' : 'alert-warning');
+            let text = `<b>${__('{0} / {1} Users Used', [data.used, data.count])}</b>`;
+            if (data.over_limit) {
+                text += ` — ${__('{0} over the limit. Existing users keep their access; remove users to add new ones.', [data.over_limit])}`;
+            } else if (!data.remaining) {
+                text += ` — ${__('Limit reached. Remove a user or ask your NetraNext administrator to increase the Count.')}`;
+            } else {
+                text += ` — ${__('{0} more can be added.', [data.remaining])}`;
+            }
+            summary = `<div class="alert ${cls}">${text}</div>`;
+        }
+        const can_add = data.configured && data.remaining > 0 && data.tenant_status === 'Active';
+        const rows = (data.users || []).map((u, i) => {
+            let status;
+            if (!u.counted) status = `<span class="indicator-pill red">${__('Expired')}</span>`;
+            else if (!u.active) status = `<span class="indicator-pill orange">${__('Upcoming')}</span>`;
+            else status = `<span class="indicator-pill green">${__('Active')}</span>`;
+            const user_note = !u.user_exists ? ` <span class="text-muted">(${__('not on this site')})</span>`
+                : (!u.user_enabled ? ` <span class="text-muted">(${__('disabled')})</span>` : '');
+            return `<tr>
+                <td>${esc(u.tenant_user)}${user_note}<div class="text-muted small">${esc(u.full_name || '')}</div></td>
+                <td>${frappe.datetime.str_to_user(u.valid_from)}</td>
+                <td>${frappe.datetime.str_to_user(u.valid_until)}</td>
+                <td>${status}</td>
+                <td class="text-right">
+                    ${u.user_exists && u.user_enabled ? `<button class="btn btn-xs btn-default nn-edit" data-idx="${i}">${__('Edit')}</button>` : ''}
+                    <button class="btn btn-xs btn-danger nn-remove" data-idx="${i}">${__('Remove')}</button>
+                </td></tr>`;
+        }).join('');
+        $wrapper.html(`${summary}
+            <div class="mb-2"><button class="btn btn-sm btn-primary nn-add" ${can_add ? '' : 'disabled'}>${__('Add User')}</button>
+            <button class="btn btn-sm btn-default nn-refresh">${__('Refresh')}</button></div>
+            <table class="table table-bordered table-sm">
+                <thead><tr><th>${__('User')}</th><th>${__('Valid From')}</th><th>${__('Valid Until')}</th><th>${__('Status')}</th><th></th></tr></thead>
+                <tbody>${rows || `<tr><td colspan="5" class="text-muted">${__('No users have mobile access yet.')}</td></tr>`}</tbody>
+            </table>`);
+        $wrapper.find('.nn-refresh').on('click', () => this.render(frm));
+        $wrapper.find('.nn-add').on('click', () => this.edit(frm, null));
+        $wrapper.find('.nn-edit').on('click', (e) => this.edit(frm, data.users[$(e.currentTarget).data('idx')]));
+        $wrapper.find('.nn-remove').on('click', (e) => this.remove(frm, data.users[$(e.currentTarget).data('idx')]));
+    },
+
+    edit(frm, row) {
+        const dialog = new frappe.ui.Dialog({
+            title: row ? __('Edit Mobile Access') : __('Add Mobile User'),
+            fields: [
+                { fieldname: 'user', fieldtype: 'Link', options: 'User', label: __('User'), reqd: 1,
+                  read_only: row ? 1 : 0, default: row ? row.tenant_user : null,
+                  get_query: () => ({ filters: { enabled: 1, name: ['not in', ['Administrator', 'Guest']] } }) },
+                { fieldname: 'valid_from', fieldtype: 'Date', label: __('Valid From'), reqd: 1,
+                  default: row ? row.valid_from : frappe.datetime.get_today() },
+                { fieldname: 'valid_until', fieldtype: 'Date', label: __('Valid Until'), reqd: 1,
+                  default: row ? row.valid_until : null }
+            ],
+            primary_action_label: __('Save'),
+            primary_action: (values) => {
+                frappe.call({
+                    method: this.method('save_user'),
+                    args: { user: values.user, valid_from: values.valid_from, valid_until: values.valid_until,
+                            expected_modified: row ? row.modified : null },
+                    freeze: true,
+                    freeze_message: __('Saving mobile access…')
+                }).then(r => {
+                    dialog.hide();
+                    frappe.show_alert({ message: __('Mobile access saved'), indicator: 'green' });
+                    this.draw(frm, frm.fields_dict.mobile_user_access_html.$wrapper, r.message);
+                });
+            }
+        });
+        dialog.show();
+    },
+
+    remove(frm, row) {
+        frappe.confirm(__('Remove mobile access for {0}? They will be signed out of the mobile app.', [frappe.utils.escape_html(row.tenant_user)]), () => {
+            frappe.call({
+                method: this.method('remove_user'),
+                args: { user: row.tenant_user },
+                freeze: true
+            }).then(r => {
+                frappe.show_alert({ message: __('Mobile access removed'), indicator: 'green' });
+                this.draw(frm, frm.fields_dict.mobile_user_access_html.$wrapper, r.message);
+            });
+        });
+    }
+};

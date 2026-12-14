@@ -29,7 +29,9 @@
   "sync_settings_section",
   "auto_sync_enabled",
   "sync_interval_minutes",
-  "last_sync_timestamp"
+  "last_sync_timestamp",
+  "mobile_user_access_section",
+  "mobile_user_access_html"
  ],
  "fields": [
   {
@@ -181,11 +183,22 @@
    "fieldtype": "Int",
    "label": "Offline Timeout (minutes)",
    "description": "Inactivity threshold (in minutes) before an employee is considered offline on the tracking map"
+  },
+  {
+   "fieldname": "mobile_user_access_section",
+   "fieldtype": "Section Break",
+   "label": "Mobile User Access",
+   "collapsible": 0
+  },
+  {
+   "fieldname": "mobile_user_access_html",
+   "fieldtype": "HTML",
+   "label": "Mobile Users"
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-11 13:00:00.000000",
+ "modified": "2026-12-14 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "NetraNext",
  "name": "NetraNext Settings",
