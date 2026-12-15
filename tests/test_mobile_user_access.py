@@ -66,8 +66,10 @@ class MobileUserAccessClientTests(unittest.TestCase):
         spec.loader.exec_module(self.module)
         self.service_data = {'tenant_id': 'tenant-a', 'configured': True, 'count': 5, 'used': 1,
                              'remaining': 4, 'over_limit': 0, 'tenant_status': 'Active',
-                             'users': [{'tenant_user': 'person@a', 'valid_from': '2026-12-14',
-                                        'valid_until': '2027-12-31', 'counted': True, 'active': True}]}
+                             'start_date': '2026-12-14', 'end_date': '2027-12-31',
+                             'subscription_status': 'Active',
+                             'users': [{'tenant_user': 'person@a', 'start_date': '2026-12-14',
+                                        'end_date': '2027-12-31', 'active': True}]}
         post = patch.object(requests, 'post', side_effect=self.reply)
         self.post = post.start()
         self.addCleanup(post.stop)
@@ -80,7 +82,7 @@ class MobileUserAccessClientTests(unittest.TestCase):
 
     def test_manager_roles_required_for_every_action(self):
         self.frappe.only_for.side_effect = PermissionDenied
-        for call in (self.module.get_status, lambda: self.module.save_user('person@a', '2026-12-14', '2027-12-31'),
+        for call in (self.module.get_status, lambda: self.module.save_user('person@a'),
                      lambda: self.module.remove_user('person@a')):
             with self.assertRaises(PermissionDenied):
                 call()
@@ -104,7 +106,7 @@ class MobileUserAccessClientTests(unittest.TestCase):
         self.assertTrue(data['users'][0]['user_enabled'])
 
     def test_save_sends_local_user_and_never_a_tenant(self):
-        self.module.save_user('person@a', '2026-12-14', '2027-12-31')
+        self.module.save_user('person@a')
         payload = self.post.call_args.kwargs['json']
         self.assertEqual(payload['tenant_user'], 'person@a')
         self.assertEqual(payload['assigned_by'], 'admin@tenant-a')
@@ -114,18 +116,30 @@ class MobileUserAccessClientTests(unittest.TestCase):
     def test_only_existing_enabled_local_users(self):
         for user in ('', 'Administrator', 'Guest', 'missing@a', 'off@a'):
             with self.assertRaises(ValueError):
-                self.module.save_user(user, '2026-12-14', '2027-12-31')
+                self.module.save_user(user)
         self.post.assert_not_called()
 
-    def test_dates_required(self):
-        with self.assertRaises(ValueError):
-            self.module.save_user('person@a', None, '2027-12-31')
+    def test_dates_are_never_sent_by_the_client(self):
+        # Start/End Date are Service-managed; the Client only selects users.
+        self.module.save_user('person@a')
+        self.assertEqual(set(self.post.call_args.kwargs['json']), {'tenant_user', 'assigned_by'})
+        with self.assertRaises(TypeError):
+            self.module.save_user('person@a', '2026-12-14', '2027-12-31')
+
+    def test_status_shows_service_subscription_dates(self):
+        data = self.module.get_status()
+        self.assertEqual((data['start_date'], data['end_date']), ('2026-12-14', '2027-12-31'))
+        self.assertEqual((data['users'][0]['start_date'], data['users'][0]['end_date']),
+                         ('2026-12-14', '2027-12-31'))
+        # A renewal on the Service is shown on the next load; nothing is cached locally.
+        self.service_data['end_date'] = '2028-12-31'
+        self.assertEqual(self.module.get_status()['end_date'], '2028-12-31')
 
     def test_service_limit_error_is_shown(self):
         self.reply_with = response(409, {'message': {'status': 'error', 'code': 'MOBILE_USER_LIMIT_REACHED',
                                                      'message': 'Mobile user limit reached (5 / 5 users used).'}})
         with self.assertRaisesRegex(ValueError, 'limit reached'):
-            self.module.save_user('person@a', '2026-12-14', '2027-12-31')
+            self.module.save_user('person@a')
 
     def test_unreachable_service_changes_nothing(self):
         self.post.side_effect = requests.ConnectionError('down')

@@ -1,10 +1,12 @@
-"""Settings > Mobile User Access: assign this tenant's users within the Service Count.
+"""Settings > Mobile User Access: select this tenant's users within the Service Count.
 
-The Service is the central authority: it stores the per-user grants, owns the
-tenant's Count and enforces it on every write. This module only lets an
-authorized tenant administrator pick users *from this site* and forwards the
-change to the Service with the tenant Integration Token. No grant data is
-stored on the Client, so the two sides can never drift apart.
+The Service is the central authority: it owns the tenant's Count and the
+subscription Start Date / End Date, stores the selected users and enforces the
+Count on every write. Every selected user inherits the tenant's dates; there are
+no per-user dates. This module only lets an authorized tenant administrator
+pick or remove users *from this site* and forwards the change to the Service
+with the tenant Integration Token. Nothing is stored on the Client, so the
+displayed dates always reflect the Service (e.g. after a renewal).
 """
 import frappe
 import requests
@@ -107,21 +109,17 @@ def _run(method, payload=None):
 
 @frappe.whitelist()
 def get_status():
-	"""Count, used/remaining and assigned users for this tenant."""
+	"""Count, used/remaining, subscription Start/End Date and selected users for this tenant."""
 	_require_manager()
 	return _run("client_get_status")
 
 
 @frappe.whitelist(methods=["POST"])
-def save_user(user=None, valid_from=None, valid_until=None, expected_modified=None):
-	"""Add a user (subject to the Service Count) or change their validity dates."""
+def save_user(user=None):
+	"""Select a user (subject to the Service Count). Dates come from the Service only."""
 	_require_manager()
 	user = _validate_local_user(user)
-	if not valid_from or not valid_until:
-		frappe.throw(_("Valid From and Valid Until are required."))
-	return _run("client_set_user", {"tenant_user": user, "valid_from": valid_from, "valid_until": valid_until,
-									"expected_modified": expected_modified or None,
-									"assigned_by": frappe.session.user})
+	return _run("client_set_user", {"tenant_user": user, "assigned_by": frappe.session.user})
 
 
 @frappe.whitelist(methods=["POST"])
