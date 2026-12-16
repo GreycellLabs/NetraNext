@@ -169,5 +169,91 @@ class MobileUserAccessClientTests(unittest.TestCase):
         self.assertEqual(self.post.call_args.kwargs['json'], {'tenant_user': 'gone@a'})
 
 
+    # -- TC-28 / TC-70: no assignments after expiry (Client side; the Service enforces too) --
+    def test_tc28_expired_subscription_blocks_adding_before_calling_service(self):
+        self.service_data.update(subscription_status='Expired', end_date='2026-12-13')
+        with self.assertRaisesRegex(ValueError, 'expired on 2026-12-13'):
+            self.module.save_user(self._new_user())
+        called = [call.args[0].rsplit('.', 1)[-1] for call in self.post.call_args_list]
+        self.assertEqual(called, ['client_get_status'])  # client_set_user never sent
+
+    def test_tc28_not_configured_or_inactive_blocks_adding(self):
+        for change in ({'configured': False}, {'subscription_status': 'Not Configured'}, {'tenant_status': 'Inactive'}):
+            data = dict(self.service_data, **change)
+            self.reply_with = response(200, {'message': {'status': 'success', 'data': data}})
+            with self.assertRaises(ValueError):
+                self.module.save_user(self._new_user())
+
+    def test_tc28_reselecting_existing_user_is_not_blocked(self):
+        self.service_data.update(subscription_status='Expired')
+        self.module.save_user('person@a')  # already selected: forwarded, Service treats as no-op
+
+    def _new_user(self):
+        self.users['new@a'] = Row(name='new@a', enabled=1, full_name='New')
+        return 'new@a'
+
+    # -- TC-40: disabling a user on this site is pushed to the Service --
+    def user_doc(self, name='person@a', enabled=0, changed=True, new=False):
+        doc = MagicMock()
+        doc.name, doc.enabled = name, enabled
+        doc.is_new.return_value = new
+        doc.has_value_changed.side_effect = lambda field: changed and field == 'enabled'
+        return doc
+
+    def run_after_commit(self):
+        for call in self.frappe.db.after_commit.add.call_args_list:
+            call.args[0]()
+
+    def test_tc40_disable_and_enable_are_pushed_after_commit(self):
+        self.module.on_user_update(self.user_doc(enabled=0))
+        self.post.assert_not_called()  # only after the transaction commits
+        self.run_after_commit()
+        self.assertTrue(self.post.call_args.args[0].endswith('.client_set_user_state'))
+        self.assertEqual(self.post.call_args.kwargs['json'], {'tenant_user': 'person@a', 'enabled': 0})
+        self.frappe.db.after_commit.add.reset_mock()
+        self.module.on_user_update(self.user_doc(enabled=1))
+        self.run_after_commit()
+        self.assertEqual(self.post.call_args.kwargs['json'], {'tenant_user': 'person@a', 'enabled': 1})
+
+    def test_tc40_unrelated_user_saves_and_reserved_users_are_ignored(self):
+        for doc in (self.user_doc(changed=False), self.user_doc(new=True), self.user_doc(name='Administrator')):
+            self.module.on_user_update(doc)
+        self.frappe.db.after_commit.add.assert_not_called()
+
+    def test_tc40_deleted_user_is_pushed_as_disabled(self):
+        self.module.on_user_trash(self.user_doc())
+        self.run_after_commit()
+        self.assertEqual(self.post.call_args.kwargs['json'], {'tenant_user': 'person@a', 'enabled': 0})
+
+    def test_tc40_service_failure_never_blocks_the_user_change(self):
+        self.post.side_effect = requests.ConnectionError('down')
+        self.module.on_user_update(self.user_doc())
+        self.run_after_commit()  # no exception
+        self.frappe.log_error.assert_called()
+
+    def test_tc40_user_hooks_registered(self):
+        hooks = (ROOT / 'netranext_client/hooks.py').read_text()
+        self.assertIn('"on_update": "netranext_client.netranext.apis.v1.mobile_user_access.on_user_update"', hooks)
+        self.assertIn('"on_trash": "netranext_client.netranext.apis.v1.mobile_user_access.on_user_trash"', hooks)
+
+
+class SettingsPanelSourceTests(unittest.TestCase):
+    """TC-70: the expired state is explicit and blocks adding (static checks of the desk script)."""
+
+    def setUp(self):
+        self.js = (ROOT / 'netranext_client/netranext/doctype/netranext_settings/netranext_settings.js').read_text()
+
+    def test_expired_banner_and_disabled_add(self):
+        self.assertIn("status === 'Expired'", self.js)
+        self.assertIn('Subscription expired', self.js)
+        self.assertIn("status !== 'Expired'", self.js)  # part of can_add
+        self.assertIn("if (can_add) this.add(frm, data)", self.js)
+
+    def test_dates_stay_read_only_and_status_refreshes(self):
+        self.assertIn("fieldname: 'start_date', fieldtype: 'Date', label: __('Start Date'), read_only: 1", self.js)
+        self.assertIn("fieldname: 'end_date', fieldtype: 'Date', label: __('End Date'), read_only: 1", self.js)
+        self.assertIn('visibilitychange', self.js)
+
+
 if __name__ == '__main__':
     unittest.main()

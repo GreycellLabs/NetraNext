@@ -114,11 +114,32 @@ def get_status():
 	return _run("client_get_status")
 
 
+def _assert_can_add(user):
+	"""TC-28: refuse new assignments the Service would refuse (expired / not configured).
+
+	The Service enforces the same rules; this check gives the administrator a
+	clear message even if the page was opened before the subscription ended.
+	"""
+	status = _run("client_get_status")
+	if any((row.get("tenant_user") or "").lower() == user.lower() for row in status.get("users") or []):
+		return  # already selected: saving is a no-op
+	subscription = status.get("subscription_status")
+	if subscription == "Expired":
+		frappe.throw(_("Your company's mobile subscription expired on {0}. Users cannot be added until your "
+					   "NetraNext administrator renews it.").format(status.get("end_date")),
+					 title=_("Subscription expired"))
+	if not status.get("configured") or subscription == "Not Configured":
+		frappe.throw(_("Mobile access is not configured for your company. Contact your NetraNext administrator."))
+	if status.get("tenant_status") != "Active":
+		frappe.throw(_("Your company's NetraNext service is inactive."))
+
+
 @frappe.whitelist(methods=["POST"])
 def save_user(user=None):
 	"""Select a user (subject to the Service Count). Dates come from the Service only."""
 	_require_manager()
 	user = _validate_local_user(user)
+	_assert_can_add(user)
 	return _run("client_set_user", {"tenant_user": user, "assigned_by": frappe.session.user})
 
 
@@ -130,3 +151,43 @@ def remove_user(user=None):
 	if not user:
 		frappe.throw(_("Select a user."))
 	return _run("client_remove_user", {"tenant_user": user})
+
+
+# ---------------------------------------------------------------------------
+# TC-40: tell the Service when a user is disabled / re-enabled on this site
+# ---------------------------------------------------------------------------
+
+def _push_user_state(user, enabled):
+	try:
+		_call_service("client_set_user_state", {"tenant_user": user, "enabled": 1 if enabled else 0})
+	except Exception:
+		# Never block the User change. The Service also re-checks this site's
+		# enabled users on every token refresh.
+		frappe.log_error(title="NetraNext Mobile User Access: user state sync failed",
+						 message=frappe.get_traceback())
+
+
+def _settings_ready():
+	try:
+		settings = frappe.get_single("NetraNext Settings")
+		return bool(settings.tenant_id and settings.get_password("api_key", raise_exception=False))
+	except Exception:
+		return False
+
+
+def on_user_update(doc, method=None):
+	"""User ``on_update``: push enable/disable changes after the transaction commits."""
+	if doc.name in RESERVED_USERS or doc.is_new() or not doc.has_value_changed("enabled"):
+		return
+	if not _settings_ready():
+		return
+	user, enabled = doc.name, bool(doc.enabled)
+	frappe.db.after_commit.add(lambda: _push_user_state(user, enabled))
+
+
+def on_user_trash(doc, method=None):
+	"""A deleted user loses mobile access like a disabled one."""
+	if doc.name in RESERVED_USERS or not _settings_ready():
+		return
+	user = doc.name
+	frappe.db.after_commit.add(lambda: _push_user_state(user, False))

@@ -24,7 +24,7 @@ frappe.ui.form.on('NetraNext Settings', {
         netranext_mobile_access.render(frm);
 
         // If token exists, load the decrypted value into the DOM input element to enable the show/hide eye toggle
-        if (frm.doc.api_key) {
+        if (frm.doc.api_key && frappe.user.has_role('System Manager')) {
             frappe.call({
                 method: 'netranext_client.netranext.doctype.netranext_settings.netranext_settings.reveal_api_key',
                 callback: function(r) {
@@ -38,7 +38,7 @@ frappe.ui.form.on('NetraNext Settings', {
         // If no token is entered, show a helpful message
         if (!frm.doc.api_key) {
             frm.dashboard.set_headline(__('Please enter your Integration Token (Setup Token) provided via email to activate this client bench.'));
-        } else {
+        } else if (frappe.user.has_role('System Manager')) {
             frm.add_custom_button(__('Reveal Token'), function() {
                 frappe.call({
                     method: 'netranext_client.netranext.doctype.netranext_settings.netranext_settings.reveal_api_key',
@@ -124,66 +124,93 @@ const netranext_mobile_access = {
             return;
         }
         $wrapper.html(`<p class="text-muted">${__('Loading mobile users…')}</p>`);
+        this.watch_visibility(frm);
         frappe.call({ method: this.method('get_status') })
             .then(r => this.draw(frm, $wrapper, r.message))
             .catch(() => $wrapper.html(`<p class="text-danger">${__('Mobile user access could not be loaded from the NetraNext Service.')}</p>`));
     },
 
+    // Re-read the Service status when the tab becomes visible again, so a
+    // renewal or expiry while the page was open is reflected (TC-70).
+    watch_visibility(frm) {
+        if (this._visibility_bound) return;
+        this._visibility_bound = true;
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && cur_frm && cur_frm.doctype === 'NetraNext Settings') {
+                this.render(cur_frm);
+            }
+        });
+    },
+
     draw(frm, $wrapper, data) {
         if (!data) return;
         const esc = frappe.utils.escape_html;
-        let summary;
+        const fmt = (d) => d ? frappe.datetime.str_to_user(d) : '-';
+        const status = data.subscription_status;
+        const dates_set = !!(data.start_date && data.end_date);
+        let summary = '';
+        if (data.integrity_ok === false) {
+            summary += `<div class="alert alert-danger">${__('Mobile access records for your company were changed outside the NetraNext Service and are under review. Users cannot be added or removed until your NetraNext administrator resolves this.')}</div>`;
+        }
         if (!data.configured) {
-            summary = `<div class="alert alert-warning">${__('Mobile user Count is not configured for your company. Existing users keep their access, but no users can be added. Contact your NetraNext administrator.')}</div>`;
+            summary += `<div class="alert alert-warning">${__('Mobile user Count is not configured for your company. No users can be added. Contact your NetraNext administrator.')}</div>`;
+        } else if (status === 'Expired') {
+            // TC-70: explicit expired state, not just a status pill.
+            summary += `<div class="alert alert-danger"><b>${__('Subscription expired')}</b> — ${__('Your company\'s mobile subscription ended on {0}. Mobile users cannot sign in and no users can be added. Contact your NetraNext administrator to renew.', [fmt(data.end_date)])}</div>`;
         } else {
             const cls = data.over_limit ? 'alert-danger' : (data.remaining ? 'alert-info' : 'alert-warning');
             let text = `<b>${__('{0} / {1} Users Used', [data.used, data.count])}</b>`;
             if (data.over_limit) {
-                text += ` — ${__('{0} over the limit. Existing users keep their access; remove users to add new ones.', [data.over_limit])}`;
+                text += ` — ${__('{0} over the limit. The {0} most recently added user(s) cannot use the mobile app; remove users to restore access.', [data.over_limit])}`;
             } else if (!data.remaining) {
                 text += ` — ${__('Limit reached. Remove a user or ask your NetraNext administrator to increase the Count.')}`;
             } else {
                 text += ` — ${__('{0} more can be added.', [data.remaining])}`;
             }
-            summary = `<div class="alert ${cls}">${text}</div>`;
+            summary += `<div class="alert ${cls}">${text}</div>`;
+            if (status === 'Upcoming') {
+                summary += `<div class="alert alert-info">${__('Your mobile subscription starts on {0}. Selected users can sign in from that day.', [fmt(data.start_date)])}</div>`;
+            }
         }
-        const fmt = (d) => d ? frappe.datetime.str_to_user(d) : '-';
-        const pill = this.status_pill(data.subscription_status);
+        const pill = this.status_pill(status);
         if (data.configured) {
             summary += `<div class="mb-2">${__('Subscription')}: <b>${fmt(data.start_date)}</b> ${__('to')} <b>${fmt(data.end_date)}</b> ${pill}</div>`;
         }
-        const dates_set = !!(data.start_date && data.end_date);
         if (data.configured && !dates_set) {
             summary += `<div class="alert alert-warning">${__('Mobile access Start Date and End Date are not configured for your company. No users can be added. Contact your NetraNext administrator.')}</div>`;
         }
-        const can_add = data.configured && dates_set && data.remaining > 0 && data.tenant_status === 'Active';
+        const can_add = data.configured && dates_set && status !== 'Expired' && data.remaining > 0
+            && data.tenant_status === 'Active' && data.integrity_ok !== false;
         const rows = (data.users || []).map((u, i) => {
-            const status = pill;
+            let row_status = pill;
+            if (u.disabled) row_status = this.status_pill('Disabled');
+            else if (u.within_count === false) row_status = this.status_pill('Over Count');
             const user_note = !u.user_exists ? ` <span class="text-muted">(${__('not on this site')})</span>`
                 : (!u.user_enabled ? ` <span class="text-muted">(${__('disabled')})</span>` : '');
             return `<tr>
                 <td>${esc(u.tenant_user)}${user_note}<div class="text-muted small">${esc(u.full_name || '')}</div></td>
                 <td>${fmt(u.start_date)}</td>
                 <td>${fmt(u.end_date)}</td>
-                <td>${status}</td>
+                <td>${row_status}</td>
                 <td class="text-right">
                     <button class="btn btn-xs btn-danger nn-remove" data-idx="${i}">${__('Remove')}</button>
                 </td></tr>`;
         }).join('');
+        const add_title = status === 'Expired' ? __('Subscription expired') : '';
         $wrapper.html(`${summary}
-            <div class="mb-2"><button class="btn btn-sm btn-primary nn-add" ${can_add ? '' : 'disabled'}>${__('Add User')}</button>
+            <div class="mb-2"><button class="btn btn-sm btn-primary nn-add" ${can_add ? '' : 'disabled'} title="${esc(add_title)}">${__('Add User')}</button>
             <button class="btn btn-sm btn-default nn-refresh">${__('Refresh')}</button></div>
             <table class="table table-bordered table-sm">
                 <thead><tr><th>${__('User')}</th><th>${__('Start Date')}</th><th>${__('End Date')}</th><th>${__('Status')}</th><th></th></tr></thead>
                 <tbody>${rows || `<tr><td colspan="5" class="text-muted">${__('No users have mobile access yet.')}</td></tr>`}</tbody>
             </table>`);
         $wrapper.find('.nn-refresh').on('click', () => this.render(frm));
-        $wrapper.find('.nn-add').on('click', () => this.add(frm, data));
+        $wrapper.find('.nn-add').on('click', () => { if (can_add) this.add(frm, data); });
         $wrapper.find('.nn-remove').on('click', (e) => this.remove(frm, data.users[$(e.currentTarget).data('idx')]));
     },
 
     status_pill(status) {
-        const colors = { 'Active': 'green', 'Upcoming': 'orange', 'Expired': 'red' };
+        const colors = { 'Active': 'green', 'Upcoming': 'orange', 'Expired': 'red', 'Disabled': 'gray', 'Over Count': 'red' };
         return `<span class="indicator-pill ${colors[status] || 'gray'}">${__(status || 'Not Configured')}</span>`;
     },
 
@@ -202,6 +229,10 @@ const netranext_mobile_access = {
                           if (!r.message) return;
                           data = r.message;
                           dialog.set_values({ start_date: data.start_date, end_date: data.end_date });
+                          if (data.subscription_status === 'Expired') {
+                              dialog.hide();
+                              this.draw(frm, frm.fields_dict.mobile_user_access_html.$wrapper, data);
+                          }
                       });
                   } },
                 { fieldname: 'start_date', fieldtype: 'Date', label: __('Start Date'), read_only: 1,
@@ -221,6 +252,10 @@ const netranext_mobile_access = {
                     dialog.hide();
                     frappe.show_alert({ message: __('Mobile access saved'), indicator: 'green' });
                     this.draw(frm, frm.fields_dict.mobile_user_access_html.$wrapper, r.message);
+                }).catch(() => {
+                    // The status may have changed (e.g. expired); show the current state.
+                    dialog.hide();
+                    this.render(frm);
                 });
             }
         });

@@ -217,6 +217,12 @@ has_permission = {
 # Hook on document methods and events
 
 doc_events = {
+	# TC-40: disabling (or deleting) a user here revokes their mobile access on
+	# the NetraNext Service; re-enabling clears the flag only (normal checks apply).
+	"User": {
+		"on_update": "netranext_client.netranext.apis.v1.mobile_user_access.on_user_update",
+		"on_trash": "netranext_client.netranext.apis.v1.mobile_user_access.on_user_trash"
+	},
 	"Leave Application": {
 		"on_submit": "netranext_client.netranext.apis.v1.sync.send_leave_notification_to_employee",
 		"on_cancel": "netranext_client.netranext.apis.v1.sync.send_leave_notification_to_employee"
