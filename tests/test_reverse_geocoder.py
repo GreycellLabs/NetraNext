@@ -99,6 +99,27 @@ class ReverseGeocoderTests(unittest.TestCase):
 		self.respond(status=429, payload=None)
 		self.assertIsNone(self.geo.reverse_geocode(10.5, 20.5))
 
+	def test_transient_failure_is_short_lived_and_recovers(self):
+		self.respond(status=503, payload=None)
+		self.assertIsNone(self.geo.reverse_geocode(23.0225, 72.5714))
+		self.assertEqual(self.cache.store['netranext:reverse_geocode:23.02250,72.57140'], self.geo._ERROR)
+		# Provider back: once the short error entry expires the lookup succeeds.
+		self.cache.store.clear()
+		self.respond(payload=NOMINATIM_OK)
+		self.assertEqual(self.geo.reverse_geocode(23.0225, 72.5714), 'Central Mall, SG Highway, Bodakdev, Ahmedabad')
+
+	def test_error_and_no_address_use_different_ttls(self):
+		ttls = {}
+		original = self.cache.set_value
+		self.cache.set_value = lambda k, v, expires_in_sec=None: (ttls.__setitem__(v, expires_in_sec), original(k, v))
+		self.respond(exc=Exception('timeout'))
+		self.geo.reverse_geocode(1.5, 2.5)
+		self.respond(payload={})  # 200 without any address: nothing exists there
+		self.geo.reverse_geocode(3.5, 4.5)
+		self.assertEqual(ttls[self.geo._ERROR], self.geo.ERROR_TTL_SEC)
+		self.assertEqual(ttls[self.geo._MISS], self.geo.MISS_TTL_SEC)
+		self.assertLess(self.geo.ERROR_TTL_SEC, self.geo.MISS_TTL_SEC)
+
 	def test_invalid_input_never_calls_provider(self):
 		for lat, lng in ((None, None), ('abc', '1'), (95, 10), (0, 0)):
 			self.assertIsNone(self.geo.get_address(lat, lng))

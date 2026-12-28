@@ -10,7 +10,6 @@
         map: null,
         layers: {},
         markers: {},
-        addressCache: {}
     };
 
     var currentFilters = {
@@ -723,7 +722,7 @@
         var title = type === 'start' ? 'Trip Start' : (type === 'extended' ? 'Trip Extended' : (isLive ? 'Current Position' : 'Trip End'));
         var accentColor = type === 'start' ? '#10b981' : (type === 'extended' ? '#fbbf24' : (isLive ? '#3b82f6' : '#ef4444'));
         var timeStr = type === 'start' ? t.start_time : (type === 'extended' ? (coord ? coord.timestamp : '') : (isLive ? t.modified : t.end_time));
-        var locationStr = type === 'start' ? (t.start_location || 'Start point') : (type === 'extended' ? (coord ? (coord.latitude + ', ' + coord.longitude) : 'Extended point') : (isLive ? (t.coordinates[t.coordinates.length - 1].join(', ')) : (t.end_location || 'End point')));
+        var locationStr = type === 'start' ? trip_start_location(t) : (type === 'extended' ? point_text(coord) : (isLive ? current_location(t) : trip_end_location(t)));
         var displayLocation = format_location_display(locationStr);
 
         return '<div class="rich-popup">' +
@@ -752,46 +751,125 @@
             '</div>';
     }
 
+    // --- Readable locations -------------------------------------------------
+    // Stored/live locations may be raw "lat, lng" text. They are resolved to a
+    // short address through the cached server geocoder
+    // (netranext_client.netranext.utils.geocoder.get_address) instead of
+    // calling the public provider from the browser. Lookups are serialised,
+    // de-duplicated per coordinate, retried on failure with a backoff, and the
+    // raw coordinates are never shown: "Location unavailable" is the fallback.
+    var LOCATION_UNAVAILABLE = 'Location unavailable';
+    var ADDRESS_RETRY_DELAYS_MS = [25000, 60000]; // retries after the first failed attempt
+    var ADDRESS_COOLDOWN_MS = 5 * 60 * 1000;      // pause before a later refresh tries again
+    var addressState = {};   // key -> {address, attempts, failed, resolving, retryAt}
+    var addressQueue = Promise.resolve();
+
+    function parse_coordinates(text) {
+        var m = /^\s*([-+]?\d{1,3}(?:\.\d+)?)\s*,\s*([-+]?\d{1,3}(?:\.\d+)?)\s*$/.exec(text == null ? '' : String(text));
+        if (!m) return null;
+        return valid_coordinates(m[1], m[2]);
+    }
+
+    function valid_coordinates(lat, lng) {
+        lat = parseFloat(lat);
+        lng = parseFloat(lng);
+        if (isNaN(lat) || isNaN(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) {
+            return null;
+        }
+        return [lat, lng];
+    }
+
+    // "lat, lng" text for a GPS point ([lat, lng] array or {latitude, longitude}).
+    function point_text(point) {
+        if (!point) return '';
+        var c = Array.isArray(point) ? valid_coordinates(point[0], point[1]) : valid_coordinates(point.latitude, point.longitude);
+        return c ? c[0] + ', ' + c[1] : '';
+    }
+
+    function address_key(coords) {
+        return coords[0].toFixed(5) + ',' + coords[1].toFixed(5);
+    }
+
+    function paint_address(key, text) {
+        pageWrapper.find('[data-addr-key="' + key + '"]').text(text);
+    }
+
+    function fetch_address(coords) {
+        return new Promise(function(resolve) {
+            frappe.call({
+                method: 'netranext_client.netranext.utils.geocoder.get_address',
+                args: { latitude: coords[0], longitude: coords[1] },
+                callback: function(r) { resolve((r && r.message) || null); },
+                error: function() { resolve(null); }
+            });
+        });
+    }
+
+    function resolve_address(coords) {
+        var key = address_key(coords);
+        var st = addressState[key];
+        st.resolving = true;
+        st.attempts++;
+        // One lookup at a time keeps us within the provider's rate limit.
+        addressQueue = addressQueue.then(function() { return fetch_address(coords); }).then(function(address) {
+            st.resolving = false;
+            if (address) {
+                st.address = address;
+                st.failed = false;
+                paint_address(key, address);
+                return;
+            }
+            st.failed = true;
+            paint_address(key, LOCATION_UNAVAILABLE);
+            var delay = ADDRESS_RETRY_DELAYS_MS[st.attempts - 1];
+            if (delay !== undefined) {
+                setTimeout(function() { resolve_address(coords); }, delay);
+            } else {
+                st.attempts = 0;
+                st.retryAt = Date.now() + ADDRESS_COOLDOWN_MS;
+            }
+        });
+    }
+
+    // HTML for a location. Real addresses are returned escaped; coordinates
+    // become a placeholder span that is filled in once the address resolves.
     function format_location_display(locationStr) {
-        if (!locationStr || locationStr === 'Start point' || locationStr === 'End point') return locationStr;
-        
-        var regex = /^-?\d+\.\d+,\s?-?\d+\.\d+$/;
-        if (!regex.test(locationStr)) {
-            return locationStr;
+        var text = locationStr == null ? '' : String(locationStr).trim();
+        if (!text || text === 'N/A' || text === 'Unknown location' || text === 'Start point' || text === 'End point' || text === 'Extended point') {
+            return LOCATION_UNAVAILABLE;
         }
-        
-        var cacheKey = locationStr.replace(/\s+/g, '');
-        if (mapViewData.addressCache[cacheKey]) {
-            return mapViewData.addressCache[cacheKey];
+        var looksLikeCoords = /^[-+]?\d+(\.\d+)?\s*,\s*[-+]?\d+(\.\d+)?$/.test(text);
+        if (!looksLikeCoords) {
+            return frappe.utils.escape_html(text);
         }
-        
-        var classMarker = 'loc-' + cacheKey.replace(/[^a-zA-Z0-9]/g, '');
-        
-        if (mapViewData.addressCache[cacheKey] === undefined) {
-            mapViewData.addressCache[cacheKey] = null; 
-            var parts = locationStr.split(',');
-            var url = 'https://nominatim.openstreetmap.org/reverse?format=json&lat=' + parts[0].trim() + '&lon=' + parts[1].trim();
-            
-            fetch(url)
-                .then(res => res.json())
-                .then(data => {
-                    if (data && data.display_name) {
-                        var parts = data.display_name.split(',');
-                        var shortAddr = parts.slice(0, Math.min(3, parts.length)).join(',').trim();
-                        mapViewData.addressCache[cacheKey] = shortAddr;
-                        pageWrapper.find('.' + classMarker).text(shortAddr);
-                    } else {
-                        mapViewData.addressCache[cacheKey] = locationStr;
-                        pageWrapper.find('.' + classMarker).text(locationStr);
-                    }
-                })
-                .catch(err => {
-                    mapViewData.addressCache[cacheKey] = locationStr;
-                    pageWrapper.find('.' + classMarker).text(locationStr);
-                });
+        var coords = parse_coordinates(text);
+        if (!coords) return LOCATION_UNAVAILABLE;
+
+        var key = address_key(coords);
+        var st = addressState[key];
+        if (!st) {
+            st = addressState[key] = { address: null, attempts: 0, failed: false, resolving: false, retryAt: 0 };
         }
-        
-        return '<span class="' + classMarker + '">Loading address...</span>';
+        if (st.address) return frappe.utils.escape_html(st.address);
+        if (!st.resolving && Date.now() >= st.retryAt && st.attempts === 0) {
+            resolve_address(coords);
+        }
+        var label = st.failed ? LOCATION_UNAVAILABLE : __('Loading address...');
+        return '<span data-addr-key="' + key + '">' + frappe.utils.escape_html(label) + '</span>';
+    }
+
+    // Location text for a trip: the stored address, else the first/last GPS point.
+    function trip_start_location(t) {
+        return t.start_location || point_text(t.coordinates && t.coordinates[0]);
+    }
+
+    function trip_end_location(t) {
+        return t.end_location || current_location(t);
+    }
+
+    function current_location(t) {
+        var c = t.coordinates;
+        return (c && c.length) ? point_text(c[c.length - 1]) : '';
     }
 
     function setup_event_handlers() {
@@ -885,11 +963,9 @@
             var id = t.name || t.trip_id;
             var isSelected = mapViewData.selectedId === id;
             
-            var startLoc = t.start_location || 'Start point';
+            var startLoc = trip_start_location(t);
             var isLive = t.status === 'In Progress';
-            var endLoc = isLive 
-                ? ((t.coordinates && t.coordinates.length > 0) ? t.coordinates[t.coordinates.length - 1].join(', ') : 'Unknown location')
-                : (t.end_location || 'End point');
+            var endLoc = isLive ? current_location(t) : trip_end_location(t);
 
             var card = $('<div class="trip-card' + (isSelected ? ' selected' : '') + '">' +
                 '<div class="trip-card-header" style="align-items: center; margin-bottom: 8px;">' +

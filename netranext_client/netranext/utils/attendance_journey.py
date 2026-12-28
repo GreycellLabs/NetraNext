@@ -86,6 +86,10 @@ def payload(checkin_id, context):
     result = {k: v for k, v in dict(context, checkin_id=checkin_id, enabled=enabled()).items()
               if k not in ('start_photo', 'late_start_photo', 'end_photo')}
     result['late_start_photo_received'] = bool(context.get('late_start_photo'))
+    # End evidence status for the dashboard: captured at any time (before or
+    # after check-out), or knowingly skipped by the employee at check-out.
+    result['end_photo_captured'] = bool(context.get('end_photo'))
+    result['end_photo_waived'] = bool(context.get('end_photo_waived'))
     receipt = context.get('start_reminder') or {}
     # Phones reconcile their persisted receipt after restarts/reinstalls
     # from this summary alone; claim identifiers stay server-side.
@@ -593,6 +597,35 @@ def _photo_reading(data, phase):
     return value
 
 
+def _skip_end_photo(checkin_id, context):
+    """The employee confirmed checking out without an End Odometer photo.
+
+    Only a checked-out session can skip it (the app calls this right after a
+    successful check-out), so a failed check-out leaves the trip and its end
+    photo option untouched. The trip is simply recorded without end evidence:
+    no reading is invented, and an already captured photo is never touched.
+    Idempotent.
+    """
+    if not context.get('closed'):
+        frappe.throw('The End Odometer photo can only be skipped after check-out.')
+    if not context.get('started_at') or not context.get('odometer_required') or context.get('end_photo'):
+        return
+    context.update(pending_end=False, end_photo_waived=True, end_waived_at=str(now_datetime()))
+    save(checkin_id, context)
+    # Journey metadata feeds expense-claim eligibility (pending flags): keep it
+    # in step with the context instead of waiting for the next app sync.
+    name = frappe.db.get_value('NetraNext Journey',
+        {'employee': context['employee'], 'flutter_journey_id': context['journey_id']}, 'name')
+    if name:
+        try:
+            metadata = unpack(frappe.db.get_value('NetraNext Journey', name, 'metadata'))
+        except ValueError:
+            metadata = {}
+        metadata = metadata if isinstance(metadata, dict) else {}
+        metadata['attendance'] = dict(metadata.get('attendance') or {}, pending_end=False, end_photo_waived=True)
+        frappe.db.set_value('NetraNext Journey', name, 'metadata', json.dumps(metadata), update_modified=False)
+
+
 def action(data):
     """Small actions on the existing store_journey request contract."""
     employee = data['employee_id']
@@ -687,6 +720,8 @@ def action(data):
             except Exception:
                 save(checkin_id, previous)
                 raise
+    elif operation == 'skip_end_photo':
+        _skip_end_photo(checkin_id, context)
     elif operation == 'confirm':
         # Compatibility for old apps: confirmation is now an idempotent
         # check-in start, and the former GPS fixes are deliberately ignored.

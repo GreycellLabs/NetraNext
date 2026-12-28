@@ -18,10 +18,13 @@ USER_AGENT = "NetraNext-HR-System/1.0"
 REQUEST_TIMEOUT_SEC = 6
 CACHE_PREFIX = "netranext:reverse_geocode:"
 CACHE_TTL_SEC = 30 * 24 * 3600
-# Failed lookups are remembered briefly so a provider outage is not retried
-# on every page view.
+# "No address exists for this point" is remembered for a while; a transient
+# provider failure (timeout, 429, 5xx) only briefly, so the desk pages can
+# retry shortly after without hammering a provider that is down.
 MISS_TTL_SEC = 15 * 60
+ERROR_TTL_SEC = 20
 _MISS = "__none__"
+_ERROR = "__error__"
 
 _COORD_RE = re.compile(r"^\s*([-+]?\d{1,3}(?:\.\d+)?)\s*,\s*([-+]?\d{1,3}(?:\.\d+)?)\s*$")
 
@@ -96,9 +99,10 @@ def reverse_geocode(lat, lng):
 
 	cached = cache.get_value(cache_key)
 	if cached:
-		return None if cached == _MISS else cached
+		return None if cached in (_MISS, _ERROR) else cached
 
 	address = None
+	transient = False
 	try:
 		response = requests.get(
 			NOMINATIM_URL,
@@ -108,11 +112,16 @@ def reverse_geocode(lat, lng):
 		)
 		if response.status_code == 200:
 			address = format_address(response.json())
+		else:
+			transient = True
 	except Exception:
+		transient = True
 		frappe.log_error(title="NetraNext reverse geocoding failed", message=frappe.get_traceback())
 
 	if address:
 		cache.set_value(cache_key, address, expires_in_sec=CACHE_TTL_SEC)
+	elif transient:
+		cache.set_value(cache_key, _ERROR, expires_in_sec=ERROR_TTL_SEC)
 	else:
 		cache.set_value(cache_key, _MISS, expires_in_sec=MISS_TTL_SEC)
 	return address

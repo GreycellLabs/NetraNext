@@ -664,6 +664,69 @@ class AttendanceJourneyTests(unittest.TestCase):
         self.assertEqual(self.odometer_photo('end', 170)['status'],'error')
         self.assertEqual(self.journey()['end_odometer'],160)
 
+    def skip_end_photo(self):
+        return self.api.store_journey(dict(employee_id=self.employee,
+            attendance_action='skip_end_photo', attendance_checkin='IN1'))
+
+    def test_state_reports_end_photo_status_while_checked_in(self):
+        context=self.checkin()
+        self.assertFalse(context['end_photo_captured'])
+        self.assertFalse(context['end_photo_waived'])
+        self.odometer_photo('start', 100)
+        state=self.odometer_photo('end', 150)['data']['context']
+        self.assertTrue(state['end_photo_captured'])
+
+    def test_skip_end_photo_after_checkout_completes_trip_without_end_evidence(self):
+        self.checkin()
+        self.odometer_photo('start', 100)
+        self.helper.handle_checkout_stored(dict(employee_id=self.employee,time='2026-11-04 18:00:00'),'OUT1')
+        self.assertTrue(self.context()['pending_end'])
+        result=self.skip_end_photo()
+        self.assertEqual(result['status'],'success')
+        state=result['data']['context']
+        self.assertFalse(state['pending_end'])
+        self.assertTrue(state['end_photo_waived'])
+        self.assertFalse(state['end_photo_captured'])
+        journey=self.journey()
+        self.assertEqual(journey['status'],'Completed')
+        # No dummy reading or photo is invented.
+        self.assertFalse(journey.get('end_odometer'))
+        self.assertFalse(journey.get('end_odometer_photo'))
+        self.assertFalse(json.loads(journey['metadata'])['attendance']['pending_end'])
+        # Idempotent, and a late photo is no longer accepted once skipped.
+        self.assertEqual(self.skip_end_photo()['status'],'success')
+        self.assertEqual(self.odometer_photo('end', 150)['status'],'error')
+
+    def test_skip_end_photo_is_rejected_while_still_checked_in(self):
+        self.checkin()
+        self.odometer_photo('start', 100)
+        # A failed/cancelled check-out leaves the trip active with its end option.
+        result=self.skip_end_photo()
+        self.assertEqual(result['status'],'error')
+        state=self.context()
+        self.assertNotIn('end_photo_waived',state)
+        self.assertFalse(state.get('closed'))
+        self.assertEqual(self.journey()['status'],'In Progress')
+        self.assertEqual(self.odometer_photo('end', 150)['status'],'success')
+
+    def test_skip_end_photo_never_touches_captured_evidence(self):
+        self.checkin()
+        self.odometer_photo('start', 100)
+        self.odometer_photo('end', 150)
+        self.helper.handle_checkout_stored(dict(employee_id=self.employee,time='2026-11-04 18:00:00'),'OUT1')
+        result=self.skip_end_photo()
+        self.assertEqual(result['status'],'success')
+        self.assertFalse(result['data']['context']['end_photo_waived'])
+        self.assertEqual(self.journey()['end_odometer'],150)
+
+    def test_skip_end_photo_without_odometer_requirement_is_a_noop(self):
+        self.store.settings['enable_odometer_reading']=0
+        self.checkin()
+        self.helper.handle_checkout_stored(dict(employee_id=self.employee,time='2026-11-04 18:00:00'),'OUT1')
+        result=self.skip_end_photo()
+        self.assertEqual(result['status'],'success')
+        self.assertFalse(result['data']['context']['end_photo_waived'])
+
     def test_late_end_photo_after_checkout_still_requires_start_first(self):
         self.checkin()
         self.record('OUT1','OUT',datetime(2026,11,4,18))
