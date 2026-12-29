@@ -275,6 +275,30 @@ class AttendanceJourneyTests(unittest.TestCase):
         self.assertEqual(response['status'],'success')
         self.assertNotIn('started_at',self.context())
         self.assertEqual(len(self.store.get('NetraNext Journey')),1)
+        # The dashboard is told what to do next, not "another trip is running".
+        shown=response['data']['context']
+        self.assertEqual(shown['start_error'],self.helper.RESTART_MESSAGE)
+        self.assertTrue(shown['start_conflict_cleared'])
+        self.assertIn('check out and check in again',shown['start_error'])
+
+    def test_conflict_message_stays_while_other_trip_runs_then_next_checkin_starts_trip(self):
+        self.frappe.get_doc(dict(doctype='NetraNext Journey',name='EXISTING',journey_name='Existing trip',employee=self.employee,
+            flutter_journey_id='manual1',tracking_source='manual',status='In Progress')).insert()
+        self.checkin()
+        state=lambda: self.api.store_journey(dict(employee_id=self.employee,attendance_action='state'))['data']['context']
+        busy=state()
+        self.assertIn('already in progress',busy['start_error'])
+        self.assertFalse(busy['start_conflict_cleared'])
+        self.frappe.db.set_value('NetraNext Journey','EXISTING','status','Completed')
+        self.assertEqual(state()['start_error'],self.helper.RESTART_MESSAGE)
+        self.assertEqual(len(self.store.get('NetraNext Journey')),1,'no automatic start after the manual trip ends')
+        # Check out and check in again: the new session starts its trip.
+        self.helper.handle_checkout_stored(dict(employee_id=self.employee,time='2026-11-04 10:00:00'),'OUT1')
+        self.checkin('IN2')
+        self.assertTrue(self.helper.latest(self.employee,'IN2')[1].get('started_at'))
+        running=[j for j in self.store.get('NetraNext Journey') if j['status']=='In Progress']
+        self.assertEqual(len(running),1,'only one active trip')
+        self.assertEqual(running[0]['flutter_journey_id'],'attendance-IN2')
 
     def test_state_reconciles_a_checkout_whose_completion_write_failed(self):
         self.checkin();self.confirm()

@@ -18,6 +18,9 @@ CONTEXT_FIELD = 'custom_netra_trip_context'
 REASON = 'Attendance-Based Automatic Start'
 
 
+RESTART_MESSAGE = 'Please check out and check in again to start your attendance-based trip.'
+
+
 class ActiveTripConflict(Exception):
     """A different manual/scheduled Journey is already in progress.
 
@@ -94,6 +97,15 @@ def payload(checkin_id, context):
     # after check-out), or knowingly skipped by the employee at check-out.
     result['end_photo_captured'] = bool(context.get('end_photo'))
     result['end_photo_waived'] = bool(context.get('end_photo_waived'))
+    if context.get('start_conflict') and not context.get('started_at') and not context.get('closed'):
+        # The other trip blocked this check-in's automatic trip for good. Once
+        # it has ended, say what to do next; the trip itself still only starts
+        # at the next check-in (never retroactively, never two active trips).
+        busy = frappe.db.exists('NetraNext Journey',
+                                {'employee': context.get('employee'), 'status': 'In Progress'})
+        result['start_conflict_cleared'] = not busy
+        if not busy:
+            result['start_error'] = RESTART_MESSAGE
     receipt = context.get('start_reminder') or {}
     # Phones reconcile their persisted receipt after restarts/reinstalls
     # from this summary alone; claim identifiers stay server-side.
