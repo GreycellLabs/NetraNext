@@ -85,6 +85,10 @@ def payload(checkin_id, context):
     # Photos remain attached files; the dashboard only needs their status.
     result = {k: v for k, v in dict(context, checkin_id=checkin_id, enabled=enabled()).items()
               if k not in ('start_photo', 'late_start_photo', 'end_photo')}
+    # The tenant switch is live: turning Enable Odometer Reading off hides
+    # the dashboard odometer options for already-open sessions too.
+    result['odometer_required'] = bool(context.get('odometer_required')) and bool(
+        int(frappe.db.get_single_value('NetraNext Settings', 'enable_odometer_reading') or 0))
     result['late_start_photo_received'] = bool(context.get('late_start_photo'))
     # End evidence status for the dashboard: captured at any time (before or
     # after check-out), or knowingly skipped by the employee at check-out.
