@@ -2,7 +2,55 @@ import frappe
 from frappe.model.document import Document
 
 
+IN_PROGRESS_MESSAGE = "This trip is currently in progress and cannot be modified."
+INVALID_TIME_MESSAGE = "End time must be greater than start time."
+
+# Details a user edits; status and journey_reference are deliberately absent:
+# the mobile sync (sync.py) updates those when a trip starts or completes.
+LOCKED_WHILE_IN_PROGRESS = (
+    "employee",
+    "destination_address",
+    "scheduled_start_time",
+    "scheduled_end_time",
+)
+
+
 class ScheduledTrip(Document):
+    def validate(self):
+        self.validate_schedule_times()
+        self.validate_not_in_progress()
+
+    def validate_schedule_times(self):
+        """End must be after start. Checked on creation and whenever either
+        time changes, so a status-only save (e.g. completion by sync) of a
+        legacy row is never blocked."""
+        if not (self.scheduled_start_time and self.scheduled_end_time):
+            return
+        before = None if self.is_new() else self.get_doc_before_save()
+        if before and not (
+            self.has_value_changed("scheduled_start_time") or self.has_value_changed("scheduled_end_time")
+        ):
+            return
+        get_datetime = frappe.utils.get_datetime
+        if get_datetime(self.scheduled_end_time) <= get_datetime(self.scheduled_start_time):
+            frappe.throw(frappe._(INVALID_TIME_MESSAGE))
+
+    def validate_not_in_progress(self):
+        """Server-side lock for trips the mobile app has started. Applies to
+        every save path (desk, REST, API) but still lets status move on to
+        Completed/Cancelled and journey_reference be linked."""
+        if self.is_new():
+            return
+        before = self.get_doc_before_save()
+        if not before or before.status != "In Progress":
+            return
+        changed = any(self.has_value_changed(field) for field in LOCKED_WHILE_IN_PROGRESS)
+        # Moving back to Scheduled would re-open the assignment and show a
+        # duplicate upcoming trip in the app.
+        reverted = self.status == "Scheduled"
+        if changed or reverted:
+            frappe.throw(frappe._(IN_PROGRESS_MESSAGE))
+
     def after_insert(self):
         self.manage_todo()
 
