@@ -3,16 +3,13 @@
 
 const IN_PROGRESS_MESSAGE = __("This trip is currently in progress and cannot be modified.");
 const INVALID_TIME_MESSAGE = __("End time must be greater than start time.");
-const LOCKED_FIELDS = ["employee", "destination_address", "scheduled_start_time", "scheduled_end_time"];
 
 frappe.ui.form.on("Scheduled Trip", {
 	refresh(frm) {
-		// Started from the mobile app: details are frozen (server enforces too).
-		const locked = !frm.is_new() && frm.doc.status === "In Progress";
-		LOCKED_FIELDS.forEach((f) => frm.set_df_property(f, "read_only", locked ? 1 : 0));
-		frm.set_df_property("status", "read_only", locked ? 1 : 0);
-		if (locked) {
-			frm.disable_save();
+		// Started from the mobile app: every field is view-only and Save is
+		// hidden (the server rejects edits too). Other statuses are untouched.
+		if (!frm.is_new() && frm.doc.status === "In Progress") {
+			frm.set_read_only();
 			frm.set_intro(IN_PROGRESS_MESSAGE, "orange");
 		}
 	},
